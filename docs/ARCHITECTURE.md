@@ -95,8 +95,8 @@ sequenceDiagram
 
 ## 4. Inter-Service Communication & Data Isolation
 
-- **Zero Database Sharing**: Each microservice maintains its dedicated in-memory H2 database. Microservices never perform cross-database queries or foreign-key constraints across service boundaries.
-- **Loose Coupling**: Services communicate via standardized REST interfaces through the Gateway or direct Feign/RestTemplate clients.
+- **Zero Database Sharing**: Each microservice maintains its dedicated MySQL 8.0 database (`talent_auth_db`, `talent_candidate_db`, `talent_job_db`, `talent_application_db`, `talent_pipeline_db`, `talent_interview_db`, `talent_notification_db`) with an `h2` profile preserved for testing/dev. Microservices never perform cross-database queries or foreign-key constraints across service boundaries.
+- **Service Discovery & Resilience**: API Gateway routes via `lb://SERVICE-NAME` with `GlobalGatewayExceptionHandler` returning `503 Service Unavailable` / `504 Gateway Timeout` on downstream failures. `application-service` uses a `@LoadBalanced RestTemplate` (`InterServiceClient`) to validate candidate/job existence (`404`/`503`) and dispatch resilient notifications.
 - **Data Synchronization**: When a stage transition occurs in the Pipeline Service:
   - Pipeline Service records the stage change and transition remarks in `pipeline_history`.
   - Application Service status is updated via `PATCH /api/applications/:id/status`.

@@ -10,5 +10,8 @@ import java.util.List;
 public interface JobRepository extends JpaRepository<Job, Long> {
     List<Job> findByDepartmentIgnoreCase(String department);
     List<Job> findByStatus(String status);
+    List<Job> findByStatusIgnoreCase(String status);
     List<Job> findByTitleContainingIgnoreCase(String search);
+    List<Job> findByTitleContainingIgnoreCaseOrDepartmentContainingIgnoreCaseOrRequiredSkillsContainingIgnoreCase(
+            String title, String department, String requiredSkills);
 }

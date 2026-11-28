@@ -1,176 +1,67 @@
-# Database Schema Design
+# Database Schema Design (MySQL 8.0)
 
-The TalentFlow microservice platform strictly enforces database isolation per microservice domain. Each service encapsulates its domain logic and connects to its dedicated database instance with zero cross-service table joins.
-
----
-
-## 1. `auth-service` Schema (`users`)
-
-```sql
-CREATE TABLE users (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(255) NOT NULL,
-    email VARCHAR(255) NOT NULL UNIQUE,
-    password VARCHAR(255) NOT NULL, -- BCrypt hashed
-    role VARCHAR(50) NOT NULL,       -- ADMIN, HR_MANAGER, RECRUITER, INTERVIEWER, CANDIDATE
-    department VARCHAR(255),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
+The TalentFlow microservice platform strictly enforces database isolation per microservice domain (**Database-per-Service** pattern). Each service connects to its dedicated MySQL 8.0 database (`talent_<service>_db`) via Spring Data JPA and Hibernate (`ddl-auto=update`), with an `h2` Spring profile preserved for lightweight local development and automated testing.
 
 ---
 
-## 2. `candidate-service` Schema (`candidates`)
+## Service-to-Database Mapping
 
-```sql
-CREATE TABLE candidates (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    full_name VARCHAR(255) NOT NULL,
-    email VARCHAR(255) NOT NULL UNIQUE,
-    phone VARCHAR(50),
-    location VARCHAR(255),
-    title VARCHAR(255),
-    skills TEXT,
-    experience_years INT,
-    education VARCHAR(255),
-    resume_url VARCHAR(500),
-    summary TEXT,
-    status VARCHAR(50) DEFAULT 'ACTIVE', -- ACTIVE, SHORTLISTED, INTERVIEW, SELECTED
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
-```
+| Microservice | Port | MySQL Database Name | Primary Tables |
+| :--- | :---: | :--- | :--- |
+| `auth-service` | `8081` | `talent_auth_db` | `users` |
+| `candidate-service` | `8082` | `talent_candidate_db` | `candidates` |
+| `job-service` | `8083` | `talent_job_db` | `jobs` |
+| `application-service` | `8084` | `talent_application_db` | `job_applications` |
+| `pipeline-service` | `8085` | `talent_pipeline_db` | `candidate_pipelines`, `pipeline_history` |
+| `interview-service` | `8086` | `talent_interview_db` | `interviews` |
+| `notification-service` | `8087` | `talent_notification_db` | `notifications` |
+
+Initialization and verification queries for MySQL Workbench are provided in [`database/mysql-init.sql`](../database/mysql-init.sql).
 
 ---
 
-## 3. `job-service` Schema (`jobs`)
+## 1. `auth-service` (`talent_auth_db.users`)
 
-```sql
-CREATE TABLE jobs (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    title VARCHAR(255) NOT NULL,
-    department VARCHAR(255) NOT NULL,
-    required_skills TEXT,
-    preferred_skills TEXT,
-    min_experience INT DEFAULT 0,
-    max_experience INT DEFAULT 10,
-    min_salary VARCHAR(50),
-    max_salary VARCHAR(50),
-    location VARCHAR(255),
-    work_mode VARCHAR(50) DEFAULT 'Hybrid', -- On-site, Hybrid, Remote
-    employment_type VARCHAR(50) DEFAULT 'Full Time',
-    openings INT DEFAULT 1,
-    description TEXT,
-    responsibilities TEXT,
-    qualifications TEXT,
-    status VARCHAR(50) DEFAULT 'OPEN', -- DRAFT, OPEN, CLOSED
-    application_deadline DATE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
-```
+- `id` (`BIGINT AUTO_INCREMENT PRIMARY KEY`)
+- `name` (`VARCHAR(255) NOT NULL`)
+- `email` (`VARCHAR(255) NOT NULL UNIQUE`)
+- `password` (`VARCHAR(255) NOT NULL`, BCrypt hashed)
+- `role` (`VARCHAR(50) NOT NULL`: `ADMIN`, `HR_MANAGER`, `RECRUITER`, `INTERVIEWER`, `CANDIDATE`)
+- `department` (`VARCHAR(255)`)
+- `created_at` (`DATETIME`)
 
----
+## 2. `candidate-service` (`talent_candidate_db.candidates`)
 
-## 4. `application-service` Schema (`job_applications`)
+- `id` (`BIGINT AUTO_INCREMENT PRIMARY KEY`)
+- `full_name` (`VARCHAR(255) NOT NULL`)
+- `email` (`VARCHAR(255) NOT NULL UNIQUE`)
+- `phone`, `location`, `title`, `skills` (`VARCHAR(1000)`), `experience_years`, `education`, `resume_url`, `summary` (`VARCHAR(2000)`), `status`, `created_at`, `updated_at`
 
-```sql
-CREATE TABLE job_applications (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    candidate_id BIGINT NOT NULL,
-    candidate_name VARCHAR(255),
-    candidate_email VARCHAR(255),
-    job_id BIGINT NOT NULL,
-    job_title VARCHAR(255),
-    department VARCHAR(255),
-    applied_date TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    status VARCHAR(50) DEFAULT 'APPLIED', -- APPLIED, SCREENING, SHORTLISTED, INTERVIEW, SELECTED, REJECTED, ON_HOLD
-    recruiter_id BIGINT,
-    recruiter_name VARCHAR(255),
-    cover_letter TEXT,
-    match_score INT DEFAULT 85,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT uq_candidate_job UNIQUE (candidate_id, job_id) -- Enforces 409 Conflict on duplicates
-);
-```
+## 3. `job-service` (`talent_job_db.jobs`)
 
----
+- `id` (`BIGINT AUTO_INCREMENT PRIMARY KEY`)
+- `title` (`VARCHAR(255) NOT NULL`), `department` (`VARCHAR(255) NOT NULL`)
+- `required_skills`, `experience_level`, `location`, `employment_type`, `salary_range`, `description` (`VARCHAR(2000)`), `requirements` (`VARCHAR(2000)`), `status`, `created_by_id`, `created_at`, `updated_at`
 
-## 5. `pipeline-service` Schema (`candidate_pipelines`, `pipeline_history`)
+## 4. `application-service` (`talent_application_db.job_applications`)
 
-```sql
-CREATE TABLE candidate_pipelines (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    application_id BIGINT NOT NULL UNIQUE,
-    candidate_id BIGINT NOT NULL,
-    candidate_name VARCHAR(255),
-    candidate_email VARCHAR(255),
-    skills TEXT,
-    experience_years INT,
-    job_id BIGINT NOT NULL,
-    job_title VARCHAR(255),
-    current_stage VARCHAR(50) NOT NULL DEFAULT 'APPLIED',
-    assigned_recruiter_name VARCHAR(255),
-    match_score INT DEFAULT 88,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-);
+- `id` (`BIGINT AUTO_INCREMENT PRIMARY KEY`)
+- `candidate_id` (`BIGINT NOT NULL`), `candidate_name`, `candidate_email`
+- `job_id` (`BIGINT NOT NULL`), `job_title`, `department`
+- `applied_date`, `status`, `recruiter_id`, `recruiter_name`, `cover_letter` (`VARCHAR(2000)`), `match_score`, `created_at`
+- Unique constraint `uq_candidate_job (candidate_id, job_id)` prevents duplicate submissions (`409 Conflict`).
 
-CREATE TABLE pipeline_history (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    pipeline_id BIGINT NOT NULL,
-    from_stage VARCHAR(50),
-    to_stage VARCHAR(50) NOT NULL,
-    moved_by_name VARCHAR(255) DEFAULT 'System',
-    comments TEXT,
-    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_pipeline FOREIGN KEY (pipeline_id) REFERENCES candidate_pipelines(id) ON DELETE CASCADE
-);
-```
+## 5. `pipeline-service` (`talent_pipeline_db`)
 
----
+- **`candidate_pipelines`**: `id`, `application_id` (`UNIQUE NOT NULL`), `candidate_id`, `candidate_name`, `candidate_email`, `skills`, `experience_years`, `job_id`, `job_title`, `current_stage`, `assigned_recruiter_id`, `assigned_recruiter_name`, `created_at`, `updated_at`
+- **`pipeline_history`**: `id`, `pipeline_id` (`NOT NULL`), `from_stage`, `to_stage` (`NOT NULL`), `moved_by_user_id`, `moved_by_name`, `comments` (`VARCHAR(2000)`), `timestamp`
 
-## 6. `interview-service` Schema (`interviews`)
+## 6. `interview-service` (`talent_interview_db.interviews`)
 
-```sql
-CREATE TABLE interviews (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    application_id BIGINT NOT NULL,
-    candidate_id BIGINT NOT NULL,
-    candidate_name VARCHAR(255),
-    candidate_email VARCHAR(255),
-    job_id BIGINT NOT NULL,
-    job_title VARCHAR(255),
-    interviewer_id BIGINT NOT NULL,
-    interviewer_name VARCHAR(255),
-    scheduled_time TIMESTAMP NOT NULL,
-    duration_minutes INT DEFAULT 60,
-    interview_type VARCHAR(100) DEFAULT 'Technical Round',
-    meeting_link VARCHAR(500),
-    status VARCHAR(50) DEFAULT 'SCHEDULED', -- SCHEDULED, COMPLETED, CANCELLED
-    rating INT,
-    overall_rating DOUBLE,
-    recommendation VARCHAR(50), -- STRONG_HIRE, HIRE, HOLD, NO_HIRE
-    strengths TEXT,
-    weaknesses TEXT,
-    detailed_feedback TEXT,
-    feedback TEXT,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
+- `id` (`BIGINT AUTO_INCREMENT PRIMARY KEY`)
+- `application_id` (`NOT NULL`), `candidate_id`, `candidate_name`, `job_id`, `job_title`, `interviewer_id`, `interviewer_name`, `scheduled_time`, `duration_minutes`, `interview_type`, `meeting_link`, `status`, `feedback` (`VARCHAR(2000)`), `rating` (`1-5`), `created_at`, `updated_at`
 
----
+## 7. `notification-service` (`talent_notification_db.notifications`)
 
-## 7. `notification-service` Schema (`notifications`)
-
-```sql
-CREATE TABLE notifications (
-    id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    recipient_email VARCHAR(255),
-    title VARCHAR(255) NOT NULL,
-    message TEXT NOT NULL,
-    type VARCHAR(50), -- STAGE_CHANGE, INTERVIEW_SCHEDULED, OFFER_EXTENDED
-    read BOOLEAN DEFAULT FALSE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
+- `id` (`BIGINT AUTO_INCREMENT PRIMARY KEY`)
+- `recipient_id`, `recipient_email`, `title` (`NOT NULL`), `message` (`VARCHAR(2000) NOT NULL`), `type`, `is_read`, `created_at`

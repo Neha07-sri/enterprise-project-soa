@@ -2,6 +2,7 @@ package com.enterprise.job.controller;
 
 import com.enterprise.job.entity.Job;
 import com.enterprise.job.service.JobService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,7 +19,7 @@ public class JobController {
     private JobService jobService;
 
     @PostMapping
-    public ResponseEntity<Job> createJob(@RequestBody Job job) {
+    public ResponseEntity<Job> createJob(@Valid @RequestBody Job job) {
         return ResponseEntity.status(HttpStatus.CREATED).body(jobService.createJob(job));
     }
 
@@ -36,19 +37,19 @@ public class JobController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Job> updateJob(@PathVariable("id") Long id, @RequestBody Job job) {
+    public ResponseEntity<Job> updateJob(@PathVariable("id") Long id, @Valid @RequestBody Job job) {
         return ResponseEntity.ok(jobService.updateJob(id, job));
     }
 
     @PatchMapping("/{id}/status")
     public ResponseEntity<Job> updateJobStatus(@PathVariable("id") Long id, @RequestBody Map<String, String> body) {
-        String status = body.get("status");
+        String status = body != null ? body.get("status") : null;
         return ResponseEntity.ok(jobService.updateJobStatus(id, status));
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Map<String, String>> deleteJob(@PathVariable("id") Long id) {
+    public ResponseEntity<Void> deleteJob(@PathVariable("id") Long id) {
         jobService.deleteJob(id);
-        return ResponseEntity.ok(Map.of("message", "Job deleted successfully with ID: " + id));
+        return ResponseEntity.noContent().build();
     }
 }

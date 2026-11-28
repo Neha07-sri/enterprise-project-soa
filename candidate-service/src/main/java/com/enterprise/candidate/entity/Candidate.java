@@ -1,6 +1,9 @@
 package com.enterprise.candidate.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
 import java.time.LocalDateTime;
 
 @Entity
@@ -11,9 +14,12 @@ public class Candidate {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @NotBlank(message = "Full name is required")
     @Column(nullable = false)
     private String fullName;
 
+    @NotBlank(message = "Email is required")
+    @Email(message = "Invalid email format")
     @Column(nullable = false, unique = true)
     private String email;
 
@@ -24,6 +30,7 @@ public class Candidate {
     @Column(length = 1000)
     private String skills;
 
+    @Min(value = 0, message = "Experience years must be non-negative")
     private Integer experienceYears;
     private String education;
     private String resumeUrl;

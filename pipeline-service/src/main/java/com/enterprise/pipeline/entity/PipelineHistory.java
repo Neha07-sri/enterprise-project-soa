@@ -1,5 +1,6 @@
 package com.enterprise.pipeline.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -13,6 +14,11 @@ public class PipelineHistory {
 
     @Column(nullable = false)
     private Long pipelineId;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pipelineId", referencedColumnName = "id", insertable = false, updatable = false)
+    @JsonIgnore
+    private CandidatePipeline pipeline;
 
     @Enumerated(EnumType.STRING)
     private PipelineStage fromStage;

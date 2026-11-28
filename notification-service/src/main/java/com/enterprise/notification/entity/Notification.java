@@ -1,6 +1,7 @@
 package com.enterprise.notification.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotBlank;
 import java.time.LocalDateTime;
 
 @Entity
@@ -14,9 +15,11 @@ public class Notification {
     private Long recipientId;
     private String recipientEmail;
 
+    @NotBlank(message = "Notification title is required")
     @Column(nullable = false)
     private String title;
 
+    @NotBlank(message = "Notification message is required")
     @Column(length = 2000, nullable = false)
     private String message;
 

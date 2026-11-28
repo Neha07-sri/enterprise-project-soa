@@ -1,12 +1,12 @@
 # TalentFlow — Enterprise Talent Acquisition and Candidate Pipeline Orchestration Engine
 
-TalentFlow is a production-grade, enterprise talent acquisition and recruitment orchestration SaaS platform built on a Service-Oriented Architecture (SOA). The platform features an automated 7-stage candidate progression pipeline, role-based workflows for Recruiters, HR Managers, Interviewers, Candidates, and Administrators, centralized Netflix Eureka service discovery, Spring Cloud API Gateway routing, and stateless JWT authentication with Role-Based Access Control (RBAC).
+TalentFlow is a production-grade, enterprise talent acquisition and recruitment orchestration SaaS platform built on a Service-Oriented Architecture (SOA). The platform features an automated 7-stage candidate progression pipeline, role-based workflows for Recruiters, HR Managers, Interviewers, Candidates, and Administrators, centralized Netflix Eureka service discovery, Spring Cloud API Gateway load-balanced routing (`lb://`), stateless JWT authentication with Role-Based Access Control (RBAC), and MySQL 8.0 persistence per service.
 
 ---
 
 ## 1. System Topology & Microservices
 
-```
+```text
                                   +------------------------------+
                                   |    React 18 + Vite Frontend  |
                                   |   (Port 5173 / Tailwind UI)  |
@@ -15,7 +15,7 @@ TalentFlow is a production-grade, enterprise talent acquisition and recruitment 
                                                  v
                                   +------------------------------+
                                   |     Spring Cloud Gateway     |
-                                  |   (Port 8080 / JWT Filter)   |
+                                  | (Port 8080 / JWT & lb://)    |
                                   +--------------+---------------+
                                                  |
                                                  v Service Discovery (Eureka Client)
@@ -24,53 +24,105 @@ TalentFlow is a production-grade, enterprise talent acquisition and recruitment 
                                   |   (EUREKA-SERVER Port 8761)  |
                                   +--------------+---------------+
                                                  |
-     +-------------------+-------------------+---+-------------------+-------------------+-------------------+
-     |                   |                   |                       |                   |                   |
-     v                   v                   v                       v                   v                   v
-+----------+       +-----------+       +-----------+           +-----------+       +-----------+       +-----------+
-|   AUTH   |       | CANDIDATE |       |    JOB    |           |APPLICATION|       | PIPELINE  |       | INTERVIEW |
-| SERVICE  |       |  SERVICE  |       |  SERVICE  |           |  SERVICE  |       |  SERVICE  |       |  SERVICE  |
-|  (8081)  |       |  (8082)   |       |  (8083)   |           |  (8084)   |       |  (8085)   |       |  (8086)   |
-+----------+       +-----------+       +-----------+           +-----------+       +-----------+       +-----------+
+     +-------------------+-------------------+---+-------------------+-------------------+-------------------+-------------------+
+     |                   |                   |                       |                   |                   |                   |
+     v                   v                   v                       v                   v                   v                   v
++----------+       +-----------+       +-----------+           +-----------+       +-----------+       +-----------+       +--------------+
+|   AUTH   |       | CANDIDATE |       |    JOB    |           |APPLICATION|       | PIPELINE  |       | INTERVIEW |       | NOTIFICATION |
+| SERVICE  |       |  SERVICE  |       |  SERVICE  |           |  SERVICE  |       |  SERVICE  |       |  SERVICE  |       |   SERVICE    |
+|  (8081)  |       |  (8082)   |       |  (8083)   |           |  (8084)   |       |  (8085)   |       |  (8086)   |       |    (8087)    |
++----------+       +-----------+       +-----------+           +-----------+       +-----------+       +-----------+       +--------------+
+     |                   |                   |                       |                   |                   |                   |
+     v                   v                   v                       v                   v                   v                   v
+talent_auth_db   talent_candidate_db   talent_job_db       talent_application_db talent_pipeline_db talent_interview_db  talent_notification_db
 ```
 
-### Microservice Registry:
+### Microservice Registry & Technologies:
+- **Core Stack:** Java 21, Spring Boot 3.2.5, Spring Cloud 2023.0.1 (Netflix Eureka & Gateway), Spring Security + JJWT 0.11.5 (`HS256`, BCrypt), Spring Data JPA / Hibernate (`MySQLDialect`), Bean Validation (`jakarta.validation`), MySQL 8.0 (`mysql-connector-j`), React 18 + Vite + Tailwind CSS, JUnit 5 + Mockito + MockMvc.
+
 1. **`EUREKA-SERVER` (Port 8761)**: Netflix Eureka Service Registry providing dynamic instance registration and health heartbeats.
-2. **`API-GATEWAY` (Port 8080)**: Reverse proxy entry point, CORS configuration, and JWT authentication pre-filtering.
-3. **`AUTH-SERVICE` (Port 8081)**: User registration, BCrypt password hashing, and signed JWT issuance (`/api/auth/**`).
-4. **`CANDIDATE-SERVICE` (Port 8082)**: Candidate profiles, resumes, skill matrix, and experience tracking (`/api/candidates/**`).
-5. **`JOB-SERVICE` (Port 8083)**: Requisition management, salary bands, and department categorization (`/api/jobs/**`).
-6. **`APPLICATION-SERVICE` (Port 8084)**: Candidate-job application submissions with duplicate 409 conflict prevention (`/api/applications/**`).
-7. **`PIPELINE-SERVICE` (Port 8085)**: 7-stage candidate lifecycle state machine with immutable stage audit logging (`/api/pipeline/**`).
-8. **`INTERVIEW-SERVICE` (Port 8086)**: Interview session scheduling, virtual room links, and 6-dimension competency evaluation scorecards (`/api/interviews/**`).
-9. **`NOTIFICATION-SERVICE` (Port 8087)**: Platform event notification feed (`/api/notifications/**`).
+2. **`API-GATEWAY` (Port 8080)**: Reverse proxy entry point using Eureka `lb://` discovery routes, CORS configuration, JWT authentication & RBAC pre-filtering, and `GlobalGatewayExceptionHandler` (`503 Service Unavailable` / `504 Gateway Timeout`).
+3. **`AUTH-SERVICE` (Port 8081)**: User registration, BCrypt password hashing, signed JWT issuance, and RBAC-protected user CRUD (`/api/auth/**`).
+4. **`CANDIDATE-SERVICE` (Port 8082)**: Candidate profiles, resumes, skill matrix search, and status tracking (`/api/candidates/**`).
+5. **`JOB-SERVICE` (Port 8083)**: Requisition management, salary bands, search/filtering, and department categorization (`/api/jobs/**`).
+6. **`APPLICATION-SERVICE` (Port 8084)**: Candidate-job application CRUD with Eureka inter-service validation (`CANDIDATE-SERVICE`, `JOB-SERVICE`), duplicate `409 Conflict` prevention, and resilient `503` handling (`/api/applications/**`).
+7. **`PIPELINE-SERVICE` (Port 8085)**: 7-stage candidate lifecycle state machine with immutable stage audit logging (`pipeline_history`), Kanban board, analytics, and CRUD (`/api/pipeline/**`).
+8. **`INTERVIEW-SERVICE` (Port 8086)**: Interview session scheduling, virtual room links, competency evaluation scorecards, cancellation, and CRUD (`/api/interviews/**`).
+9. **`NOTIFICATION-SERVICE` (Port 8087)**: Platform event notification feed and full CRUD (`/api/notifications/**`).
 
 ---
 
 ## 2. Seed Credentials & Role-Based Workspaces
 
-Default password for all standard system accounts: `password123`
+Default password for seeded system accounts: `password123`
 
 | Email | Role | Accessible Workspace & Capabilities |
 | :--- | :--- | :--- |
 | `recruiter@company.com` | `RECRUITER` | Recruiter Dashboard, Requisitions, Talent Directory, Applications Review, Pipeline Kanban (Stage Moves), Interview Scheduling |
 | `hr@company.com` | `HR_MANAGER` | Strategic HR Dashboard, Bottleneck Analytics, Recruiter Workload Matrix, Final Decision Authority (`SELECTED` / `REJECTED`) |
-| `interviewer@company.com` | `INTERVIEWER` | Evaluation Center, Assigned Schedule, 6-Dimension Competency Scorecard Form, Rating Submissions |
-| `candidate@company.com` | `CANDIDATE` | Candidate Career Portal, Job Marketplace, Multi-filter Search, 1-Click Apply, 5-Stage Stepper Application Tracker, Profile Health |
-| `admin@company.com` | `ADMIN` | System Governance, Live Microservice Mesh Monitor (Eureka Port Check), User RBAC Management, Compliance Audit Trail (CSV Export) |
+| `interviewer@company.com` | `INTERVIEWER` | Evaluation Center, Assigned Schedule, Competency Scorecard Form, Rating Submissions |
+| `candidate.portal@test.com` | `CANDIDATE` | Candidate Career Portal, Job Marketplace, Multi-filter Search, 1-Click Apply, Stage Stepper Application Tracker, Profile Health |
+| `admin@company.com` | `ADMIN` | System Governance, Live Microservice Mesh Monitor, User RBAC Management, Compliance Audit Trail |
 
 ---
 
-## 3. How to Run the Platform
+## 3. Environment & MySQL 8.0 Database Configuration
+
+Secrets and database credentials are **externalized** (never hardcoded in `application.yml`).
+
+### Step A: Configure `.env` (or OS Environment Variables)
+1. Copy `.env.example` to `.env` in the repository root (already gitignored):
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Edit `.env` with your local MySQL 8.0 credentials and a strong 256-bit `JWT_SECRET`:
+   ```properties
+   DB_HOST=localhost
+   DB_PORT=3306
+   DB_USERNAME=root
+   DB_PASSWORD=your_mysql_password
+   JWT_SECRET=your-256-bit-jwt-secret-key-at-least-32-characters-long
+   JWT_EXPIRATION_MS=86400000
+   EUREKA_CLIENT_SERVICEURL_DEFAULTZONE=http://localhost:8761/eureka/
+   ```
+
+### Step B: Database Setup & MySQL Workbench Verification
+Each microservice automatically creates its schema on startup (`createDatabaseIfNotExist=true`, `ddl-auto=update`), or you can pre-initialize all 7 databases by running [`database/mysql-init.sql`](database/mysql-init.sql) in **MySQL Workbench**:
+- `talent_auth_db` (`users`)
+- `talent_candidate_db` (`candidates`)
+- `talent_job_db` (`jobs`)
+- `talent_application_db` (`job_applications`)
+- `talent_pipeline_db` (`candidate_pipelines`, `pipeline_history`)
+- `talent_interview_db` (`interviews`)
+- `talent_notification_db` (`notifications`)
+
+In **MySQL Workbench**, verify CRUD persistence after running API calls:
+```sql
+SHOW DATABASES LIKE 'talent_%';
+SELECT * FROM talent_auth_db.users;
+SELECT * FROM talent_candidate_db.candidates;
+SELECT * FROM talent_job_db.jobs;
+SELECT * FROM talent_application_db.job_applications;
+SELECT * FROM talent_pipeline_db.candidate_pipelines;
+SELECT * FROM talent_interview_db.interviews;
+SELECT * FROM talent_notification_db.notifications;
+```
+
+> **Note:** Spring Boot reads `.env` via `spring.config.import: optional:file:.env[.properties],optional:file:../.env[.properties]`. Do **not** wrap values in quotes in `.env`.
+
+---
+
+## 4. How to Run the Platform
 
 ### Prerequisites:
-- Java 17 or Java 21 JDK
+- Java 21 JDK
+- MySQL 8.0 Server & MySQL Workbench
 - Node.js 18+ and npm
 - Apache Maven 3.9+
 
-### Step 1: Compile the Backend Reactor
+### Step 1: Compile & Run Automated Tests
 ```powershell
-& 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' compile
+& 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' test
 ```
 
 ### Step 2: Start Netflix Eureka Registry (Port 8761)
@@ -84,7 +136,7 @@ Default password for all standard system accounts: `password123`
 & 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' spring-boot:run -f api-gateway/pom.xml
 ```
 
-### Step 4: Start Microservices
+### Step 4: Start Domain Microservices
 Launch in separate terminals:
 ```powershell
 & 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' spring-boot:run -f auth-service/pom.xml
@@ -93,6 +145,7 @@ Launch in separate terminals:
 & 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' spring-boot:run -f application-service/pom.xml
 & 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' spring-boot:run -f pipeline-service/pom.xml
 & 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' spring-boot:run -f interview-service/pom.xml
+& 'C:\Users\gatti bhavana\.m2\wrapper\dists\apache-maven-3.9.6-bin\3311e1d4\apache-maven-3.9.6\bin\mvn.cmd' spring-boot:run -f notification-service/pom.xml
 ```
 
 ### Step 5: Launch Frontend Application (Port 5173)
@@ -103,104 +156,66 @@ npm --prefix frontend run dev
 
 ---
 
-## 4. End-to-End Business Recruitment Workflow
+## 5. Complete REST API Reference (CRUD Coverage)
 
-The system implements a true backend-driven recruitment lifecycle across all roles:
+All endpoints are routed through `http://localhost:8080`. Full request/response contracts are documented in [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
 
-```text
-1. Candidate (candidate@company.com)
-   → Browses open positions in Career Marketplace
-   → Submits application with cover letter (POST /api/applications)
-   → Authoritative status set to APPLIED
-   → Pipeline entry initialized at stage: APPLIED
-
-2. Duplicate Application Prevention
-   → Attempting to re-apply returns HTTP 409 CONFLICT with message:
-     "Candidate has already applied for this job"
-
-3. Recruiter (recruiter@company.com)
-   → Evaluates new application in Applications Workspace
-   → Moves candidate to SCREENING, then to SHORTLISTED
-   → Schedules technical interview with Interviewer
-   → Backend automatically transitions Pipeline stage to INTERVIEW
-
-4. Interviewer (interviewer@company.com)
-   → Reviews candidate dossier in Evaluation Center
-   → Conducts session via virtual meeting room
-   → Submits 6-competency scorecard ratings and recommendation:
-     [SELECT / HIRE] (Rating: 5/5 Stars, Strengths, Growth Areas)
-   → Status updated to COMPLETED in Interview Service
-
-5. HR Manager (hr@company.com)
-   → Reviews candidate credentials, cover note, and interview feedback
-   → Issues final hiring decision: SELECTED (or REJECTED / ON_HOLD)
-   → Application and Pipeline status synchronized to SELECTED
-
-6. Candidate Final Verification
-   → Candidate logs in to Career Portal
-   → My Applications tracker displays 5-stage stepper at SELECTED
-```
-
----
-
-## 5. Review-2 Rubric Mapping
-
-| Rubric Area | Project Implementation |
-| :--- | :--- |
-| **Microservices Architecture** | 8 decoupled Spring Boot services + Eureka + Gateway with independent domain schemas and zero cross-service table joins. |
-| **Service Discovery** | Netflix Eureka (`8761`) maintaining real-time heartbeat health and dynamic load-balanced `lb://` routing. |
-| **Authentication & RBAC** | Stateless JWT (`HS256`), BCrypt password hashing, and role claims enforced across all 5 enterprise roles. |
-| **API Gateway & Routing** | Spring Cloud Gateway (`8080`) routing all `/api/**` traffic, validating Bearer JWTs, and enforcing CORS policies. |
-| **Enterprise UI/UX** | Dark-mode SaaS UI, Toast notification engine, accessible confirmation modals, interactive analytics charts, and responsive layouts. |
-| **Workflow Integrity** | Validated end-to-end recruitment lifecycle backed by automated assertions covering happy path and error cases. |
+| Service | `GET` | `POST` | `PUT` / `PATCH` | `DELETE` |
+| :--- | :--- | :--- | :--- | :--- |
+| **Auth** | `/api/auth/validate`, `/api/auth/users`, `/api/auth/users/{id}`, `/api/auth/users/email/{email}` | `/api/auth/register`, `/api/auth/login` | `PUT /api/auth/users/{id}` | `DELETE /api/auth/users/{id}` |
+| **Candidate** | `/api/candidates`, `/api/candidates/{id}`, `/api/candidates/email/{email}` | `/api/candidates` | `PUT /api/candidates/{id}`, `PATCH /api/candidates/{id}/status` | `DELETE /api/candidates/{id}` |
+| **Job** | `/api/jobs`, `/api/jobs/{id}` | `/api/jobs` | `PUT /api/jobs/{id}`, `PATCH /api/jobs/{id}/status` | `DELETE /api/jobs/{id}` |
+| **Application** | `/api/applications`, `/api/applications/{id}`, `/candidate/{id}`, `/job/{id}` | `/api/applications` | `PUT /api/applications/{id}`, `PATCH /{id}/status`, `PATCH /{id}/assign` | `DELETE /api/applications/{id}` |
+| **Pipeline** | `/api/pipeline`, `/api/pipeline/{id}`, `/application/{appId}`, `/{id}/history`, `/kanban`, `/analytics` | `/api/pipeline`, `/api/pipeline/{id}/move` | `PUT /api/pipeline/{id}` | `DELETE /api/pipeline/{id}` |
+| **Interview** | `/api/interviews`, `/api/interviews/{id}`, `/application/{id}`, `/candidate/{id}`, `/interviewer/{id}` | `/api/interviews` | `PUT /api/interviews/{id}`, `PUT /{id}/feedback`, `PUT /{id}/cancel` | `DELETE /api/interviews/{id}` |
+| **Notification** | `/api/notifications`, `/api/notifications/{id}` | `/api/notifications` | `PUT /api/notifications/{id}`, `PUT /api/notifications/{id}/read` | `DELETE /api/notifications/{id}` |
 
 ---
 
 ## 6. Postman API Testing & Integration
 
-The repository includes a comprehensive, production-ready Postman test suite located in the [`postman/`](file:///C:/Users/gatti%20bhavana/OneDrive/Desktop/Documents/Enterprise%20talent%20soa/postman) folder:
+The repository includes a Postman test suite in [`postman/`](postman):
+- **Collection File:** [`postman/TalentFlow-API-Collection.json`](postman/TalentFlow-API-Collection.json)
+- **Environment File:** [`postman/TalentFlow-Environment.json`](postman/TalentFlow-Environment.json)
+- **Guide:** [`postman/README.md`](postman/README.md)
 
-- **Collection File:** [`postman/TalentFlow-API-Collection.json`](file:///C:/Users/gatti%20bhavana/OneDrive/Desktop/Documents/Enterprise%20talent%20soa/postman/TalentFlow-API-Collection.json) (Postman Collection v2.1.0)
-- **Environment File:** [`postman/TalentFlow-Environment.json`](file:///C:/Users/gatti%20bhavana/OneDrive/Desktop/Documents/Enterprise%20talent%20soa/postman/TalentFlow-Environment.json) (Postman Environment v2.1.0)
-- **Postman Documentation:** [`postman/README.md`](file:///C:/Users/gatti%20bhavana/OneDrive/Desktop/Documents/Enterprise%20talent%20soa/postman/README.md)
-
-### Test Suite Organization (8 Dedicated Folders)
-1. **`1. Authentication`**: Candidate registration, multi-role login (Admin, HR, Recruiter, Interviewer, Candidate), token validation (`/api/auth/validate`), invalid credentials rejection, missing header handling, and tampered token detection.
-2. **`2. Candidates`**: Candidate directory inspection, profile creation, skill/keyword search (`?query=Java`), profile update, and candidate application history.
-3. **`3. Jobs`**: Job requisition listings, ID-based job detail queries, active requisitions filter (`?status=OPEN`), and Recruiter requisition publishing.
-4. **`4. Applications`**: Job submissions with automated ID chaining, candidate application lookups, duplicate application prevention (`HTTP 409 CONFLICT`), missing candidate/job ID checks (`HTTP 400`), negative numeric ID checks (`HTTP 400`), and non-existent resource checks (`HTTP 404`).
-5. **`5. Recruiter / Pipeline`**: Recruiter application workspace, pipeline stage progression (`APPLIED` → `SCREENING` → `SHORTLISTED` → `INTERVIEW`), and technical interview session scheduling.
-6. **`6. Interviews`**: Interviewer session list, interview details, and 6-dimension evaluation scorecard submission with rating (5/5) and recommendation (`STRONG_HIRE`).
-7. **`7. HR`**: HR hiring dossier review, final hiring decision (`SELECTED`), application status synchronization, hold requests (`ON_HOLD`), and rejection notices (`REJECTED`).
-8. **`8. Authorization / Security Tests`**: Complete gateway RBAC enforcement verifying `HTTP 401 UNAUTHORIZED` on missing/tampered JWTs and `HTTP 403 FORBIDDEN` when candidates attempt recruiter pipeline moves/Kanban views or interviewers attempt user governance.
-
-### Automated Token Handling & Dynamic ID Chaining
-- **Zero-Config Token Management:** Executing any login request automatically extracts the issued JWT from `response.token` and persists it into `{{authToken}}` and role-specific environment variables (`{{recruiterToken}}`, `{{candidateToken}}`, `{{hrToken}}`, etc.).
-- **Dynamic Variable Chaining:** Generated identifiers (`candidateId`, `jobId`, `applicationId`, `pipelineId`, `interviewId`) are automatically captured and passed into downstream steps, allowing seamless sequential execution with zero manual copy-pasting.
-
-### System Ports Reference:
-- **`8761`**: Netflix Eureka Service Discovery
-- **`8080`**: Spring Cloud API Gateway (Postman Entry Point)
-- **`8081`**: Auth Service
-- **`8082`**: Candidate Service
-- **`8083`**: Job Service
-- **`8084`**: Application Service
-- **`8085`**: Pipeline Service
-- **`8086`**: Interview Service
-- **`8087`**: Notification Service
-- **`5173`**: React 18 + Vite Frontend Portal
-
-### Running via Newman (CLI):
+Run via Newman CLI:
 ```powershell
 newman run "postman/TalentFlow-API-Collection.json" -e "postman/TalentFlow-Environment.json"
 ```
 
 ---
 
-## 7. Automated Test Suite
+## 7. Team Coordination, Branch Management & GitHub Workflow
 
-Run the automated end-to-end audit suite:
-```powershell
-node "C:\Users\gatti bhavana\.gemini\antigravity\brain\262dc407-a339-45bc-ab64-a51a81d87009\scratch\e2e_verification.js"
-```
-**Results:** `38 Passed`, `0 Failed` (100% Pass Rate).
+### Suggested Team Responsibility Matrix
+| Team Member Role | Assigned Microservices / Modules | Primary Responsibilities |
+| :--- | :--- | :--- |
+| **Member 1 (Platform & Security Lead)** | `eureka-server`, `api-gateway`, `auth-service` | Eureka service registry, Gateway `lb://` routing, JWT generation/validation, RBAC, Spring Security |
+| **Member 2 (Talent & Requisition Lead)** | `candidate-service`, `job-service` | Candidate & Job CRUD APIs, MySQL JPA schemas, search/filtering, validation |
+| **Member 3 (Orchestration & Application Lead)** | `application-service`, `pipeline-service` | Inter-service validation, duplicate `409` checks, 7-stage Kanban state machine & audit history |
+| **Member 4 (Evaluation, Notifications & UI Lead)** | `interview-service`, `notification-service`, `frontend` | Interview scheduling/scorecards, notification feeds, React UI integration, Postman & QA |
+
+### Recommended Git Branching & Commit Workflow
+1. Create a feature branch from `main` for each task:
+   ```powershell
+   git checkout -b feat/mysql-and-crud-completion
+   ```
+2. Stage and commit logical units with Conventional Commits:
+   ```powershell
+   git add eureka-server api-gateway auth-service
+   git commit -m "feat(gateway,auth): enable lb:// Eureka routing, Gateway error handling, and RBAC user CRUD"
+
+   git add candidate-service job-service application-service pipeline-service interview-service notification-service
+   git commit -m "feat(services): configure MySQL 8.0 persistence, complete REST CRUD, validation, and tests"
+
+   git add database docs README.md .env.example docker-compose.yml
+   git commit -m "docs: add MySQL Workbench init script, API specs, and Review 1 setup guide"
+   ```
+3. Sync with `main` and resolve any merge conflicts before pushing:
+   ```powershell
+   git fetch origin
+   git rebase origin/main
+   git push -u origin feat/mysql-and-crud-completion
+   ```
+4. Open a Pull Request on GitHub for peer review and merge into `main`.

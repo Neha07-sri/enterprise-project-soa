@@ -250,9 +250,9 @@ const Login = () => {
             <div>
               <div className="flex justify-between items-center mb-1">
                 <label className="block text-xs font-semibold text-slate-300">Password</label>
-                <a href="#forgot" onClick={(e) => { e.preventDefault(); toast.info('Default password for all seeded accounts is "password123".'); }} className="text-[11px] text-cyan-400 hover:underline">
+                <Link to="/forgot-password" className="text-[11px] text-cyan-400 hover:underline">
                   Forgot password?
-                </a>
+                </Link>
               </div>
               <div className="relative">
                 <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />

@@ -4,6 +4,7 @@ import com.enterprise.pipeline.dto.MoveStageRequest;
 import com.enterprise.pipeline.entity.CandidatePipeline;
 import com.enterprise.pipeline.entity.PipelineHistory;
 import com.enterprise.pipeline.service.PipelineService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -20,7 +21,7 @@ public class PipelineController {
     private PipelineService pipelineService;
 
     @PostMapping
-    public ResponseEntity<CandidatePipeline> createPipelineEntry(@RequestBody CandidatePipeline pipeline) {
+    public ResponseEntity<CandidatePipeline> createPipelineEntry(@Valid @RequestBody CandidatePipeline pipeline) {
         return ResponseEntity.status(HttpStatus.CREATED).body(pipelineService.createPipelineEntry(pipeline));
     }
 
@@ -39,8 +40,13 @@ public class PipelineController {
         return ResponseEntity.ok(pipelineService.getPipelineByApplicationId(applicationId));
     }
 
+    @PutMapping("/{id}")
+    public ResponseEntity<CandidatePipeline> updatePipeline(@PathVariable("id") Long id, @RequestBody CandidatePipeline pipeline) {
+        return ResponseEntity.ok(pipelineService.updatePipeline(id, pipeline));
+    }
+
     @PostMapping("/{id}/move")
-    public ResponseEntity<CandidatePipeline> moveStage(@PathVariable("id") Long id, @RequestBody MoveStageRequest request) {
+    public ResponseEntity<CandidatePipeline> moveStage(@PathVariable("id") Long id, @Valid @RequestBody MoveStageRequest request) {
         return ResponseEntity.ok(pipelineService.moveStage(id, request));
     }
 
@@ -57,5 +63,11 @@ public class PipelineController {
     @GetMapping("/analytics")
     public ResponseEntity<Map<String, Object>> getAnalytics() {
         return ResponseEntity.ok(pipelineService.getAnalytics());
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deletePipeline(@PathVariable("id") Long id) {
+        pipelineService.deletePipeline(id);
+        return ResponseEntity.noContent().build();
     }
 }

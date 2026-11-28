@@ -26,6 +26,8 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
             "/api/auth/login",
             "/api/auth/register",
             "/api/auth/validate",
+            "/api/auth/forgot-password/",
+            "/actuator/health",
             "/eureka"
     );
 
@@ -49,6 +51,9 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
         }
 
         String token = authHeader.substring(7);
+        if (jwtUtil.isTokenExpired(token)) {
+            return onError(exchange, "Invalid or Expired JWT Token: Token has expired", HttpStatus.UNAUTHORIZED);
+        }
         if (!jwtUtil.isTokenValid(token)) {
             return onError(exchange, "Invalid or Expired JWT Token", HttpStatus.UNAUTHORIZED);
         }
@@ -69,8 +74,8 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     }
 
     private boolean isAuthorized(String path, String method, String role) {
-        if (role == null) return false;
-        String r = role.toUpperCase();
+        if (role == null || role.isBlank()) return false;
+        String r = role.toUpperCase().startsWith("ROLE_") ? role.substring(5).toUpperCase() : role.toUpperCase();
 
         // ADMIN has access to all endpoints
         if ("ADMIN".equals(r)) {
@@ -84,7 +89,6 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
         // RECRUITER
         if ("RECRUITER".equals(r)) {
-            // Cannot access user governance (Admin/HR only)
             if (path.startsWith("/api/auth/users")) {
                 return false;
             }
@@ -93,14 +97,13 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
         // INTERVIEWER
         if ("INTERVIEWER".equals(r)) {
-            // Cannot access HR-specific endpoints: user governance, creating/deleting jobs or candidates
             if (path.startsWith("/api/auth/users")) {
                 return false;
             }
             if (("DELETE".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)) && path.startsWith("/api/jobs")) {
                 return false;
             }
-            if ("DELETE".equalsIgnoreCase(method) && (path.startsWith("/api/candidates") || path.startsWith("/api/applications"))) {
+            if ("DELETE".equalsIgnoreCase(method) && (path.startsWith("/api/candidates") || path.startsWith("/api/applications") || path.startsWith("/api/pipeline"))) {
                 return false;
             }
             return true;
@@ -108,23 +111,30 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
         // CANDIDATE
         if ("CANDIDATE".equals(r)) {
-            // Candidate accessing recruiter/management endpoints is forbidden
-            if (path.matches("^/api/pipeline/\\d+/move.*") || path.startsWith("/api/pipeline/kanban") || path.startsWith("/api/pipeline/history") || (path.equals("/api/pipeline") && "GET".equalsIgnoreCase(method))) {
+            if (path.matches("^/api/pipeline/\\d+/move.*") || path.startsWith("/api/pipeline/kanban") || path.startsWith("/api/pipeline/history")
+                    || (path.equals("/api/pipeline") && "GET".equalsIgnoreCase(method))
+                    || (path.startsWith("/api/pipeline") && ("PUT".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method)))) {
                 return false;
             }
-            if (path.startsWith("/api/applications") && path.contains("/status")) {
-                return false;
-            }
-            if (path.startsWith("/api/applications") && path.contains("/assign")) {
+            if (path.startsWith("/api/applications") && (path.contains("/status") || path.contains("/assign"))) {
                 return false;
             }
             if (path.equals("/api/applications") && "GET".equalsIgnoreCase(method)) {
+                return false;
+            }
+            if (path.startsWith("/api/applications") && "DELETE".equalsIgnoreCase(method)) {
                 return false;
             }
             if (path.startsWith("/api/jobs") && !"GET".equalsIgnoreCase(method)) {
                 return false;
             }
             if (path.startsWith("/api/candidates") && "DELETE".equalsIgnoreCase(method)) {
+                return false;
+            }
+            if (path.startsWith("/api/interviews") && ("POST".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method) || path.contains("/feedback"))) {
+                return false;
+            }
+            if (path.startsWith("/api/notifications") && ("POST".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method))) {
                 return false;
             }
             if (path.startsWith("/api/auth/users")) {

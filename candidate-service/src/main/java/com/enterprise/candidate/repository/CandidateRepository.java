@@ -14,5 +14,7 @@ public interface CandidateRepository extends JpaRepository<Candidate, Long> {
 
     List<Candidate> findByFullNameContainingIgnoreCaseOrEmailContainingIgnoreCaseOrTitleContainingIgnoreCase(
             String fullName, String email, String title);
+    List<Candidate> findBySkillsContainingIgnoreCase(String skills);
     List<Candidate> findByStatus(String status);
+    List<Candidate> findByStatusIgnoreCase(String status);
 }

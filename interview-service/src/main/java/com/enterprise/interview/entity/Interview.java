@@ -1,6 +1,10 @@
 package com.enterprise.interview.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.time.LocalDateTime;
 
 @Entity
@@ -11,6 +15,8 @@ public class Interview {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @NotNull(message = "Application ID is required")
+    @Positive(message = "Application ID must be positive")
     @Column(nullable = false)
     private Long applicationId;
 
@@ -35,6 +41,8 @@ public class Interview {
     @Column(length = 2000)
     private String feedback;
 
+    @Min(value = 1, message = "Rating must be between 1 and 5")
+    @Max(value = 5, message = "Rating must be between 1 and 5")
     private Integer rating; // 1-5
 
     private LocalDateTime createdAt;

@@ -1,8 +1,10 @@
 package com.enterprise.pipeline.dto;
 
 import com.enterprise.pipeline.entity.PipelineStage;
+import jakarta.validation.constraints.NotNull;
 
 public class MoveStageRequest {
+    @NotNull(message = "Target stage (toStage) is required")
     private PipelineStage toStage;
     private Long movedByUserId;
     private String movedByName;

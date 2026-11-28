@@ -1,22 +1,32 @@
 package com.enterprise.application.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "job_applications")
+@Table(name = "job_applications", uniqueConstraints = {
+        @UniqueConstraint(name = "uq_candidate_job", columnNames = {"candidateId", "jobId"})
+})
 public class Application {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @NotNull(message = "Candidate ID is required")
+    @Positive(message = "Invalid candidate ID provided")
     @Column(nullable = false)
     private Long candidateId;
 
     private String candidateName;
     private String candidateEmail;
 
+    @NotNull(message = "Job ID is required")
+    @Positive(message = "Invalid job ID provided")
     @Column(nullable = false)
     private Long jobId;
 
@@ -32,6 +42,8 @@ public class Application {
     @Column(length = 2000)
     private String coverLetter;
 
+    @Min(value = 0, message = "Match score must be at least 0")
+    @Max(value = 100, message = "Match score must not exceed 100")
     private Integer matchScore;
 
     private LocalDateTime createdAt;

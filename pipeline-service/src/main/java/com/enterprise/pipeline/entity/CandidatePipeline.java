@@ -1,7 +1,12 @@
 package com.enterprise.pipeline.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Positive;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Entity
 @Table(name = "candidate_pipelines")
@@ -11,9 +16,13 @@ public class CandidatePipeline {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
+    @NotNull(message = "Application ID is required")
+    @Positive(message = "Application ID must be positive")
+    @Column(nullable = false, unique = true)
     private Long applicationId;
 
+    @NotNull(message = "Candidate ID is required")
+    @Positive(message = "Candidate ID must be positive")
     @Column(nullable = false)
     private Long candidateId;
 
@@ -22,6 +31,8 @@ public class CandidatePipeline {
     private String skills;
     private Integer experienceYears;
 
+    @NotNull(message = "Job ID is required")
+    @Positive(message = "Job ID must be positive")
     @Column(nullable = false)
     private Long jobId;
 
@@ -36,6 +47,10 @@ public class CandidatePipeline {
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
+
+    @OneToMany(mappedBy = "pipeline", fetch = FetchType.LAZY)
+    @JsonIgnore
+    private List<PipelineHistory> historyEntries = new ArrayList<>();
 
     public CandidatePipeline() {}
 

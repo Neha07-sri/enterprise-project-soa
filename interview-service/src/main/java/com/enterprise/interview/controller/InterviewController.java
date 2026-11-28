@@ -2,6 +2,7 @@ package com.enterprise.interview.controller;
 
 import com.enterprise.interview.entity.Interview;
 import com.enterprise.interview.service.InterviewService;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,7 +19,7 @@ public class InterviewController {
     private InterviewService interviewService;
 
     @PostMapping
-    public ResponseEntity<Interview> scheduleInterview(@RequestBody Interview interview) {
+    public ResponseEntity<Interview> scheduleInterview(@Valid @RequestBody Interview interview) {
         return ResponseEntity.status(HttpStatus.CREATED).body(interviewService.scheduleInterview(interview));
     }
 
@@ -48,7 +49,7 @@ public class InterviewController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Interview> updateInterview(@PathVariable("id") Long id, @RequestBody Interview interview) {
+    public ResponseEntity<Interview> updateInterview(@PathVariable("id") Long id, @Valid @RequestBody Interview interview) {
         return ResponseEntity.ok(interviewService.updateInterview(id, interview));
     }
 
@@ -61,5 +62,11 @@ public class InterviewController {
     public ResponseEntity<Interview> cancelInterview(@PathVariable("id") Long id, @RequestBody(required = false) Map<String, String> body) {
         String reason = (body != null && body.containsKey("reason")) ? body.get("reason") : "Cancelled by user";
         return ResponseEntity.ok(interviewService.cancelInterview(id, reason));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deleteInterview(@PathVariable("id") Long id) {
+        interviewService.deleteInterview(id);
+        return ResponseEntity.noContent().build();
     }
 }

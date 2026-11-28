@@ -1,6 +1,8 @@
 package com.enterprise.gateway.security;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.springframework.beans.factory.annotation.Value;
@@ -16,6 +18,9 @@ public class JwtUtil {
     private final SecretKey key;
 
     public JwtUtil(@Value("${jwt.secret}") String secret) {
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException("JWT secret must be configured and at least 32 bytes (256 bits) long");
+        }
         this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -30,8 +35,19 @@ public class JwtUtil {
     public boolean isTokenValid(String token) {
         try {
             Claims claims = getClaimsFromToken(token);
-            return claims.getExpiration().after(new Date());
-        } catch (Exception e) {
+            return claims.getExpiration() != null && claims.getExpiration().after(new Date());
+        } catch (JwtException | IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    public boolean isTokenExpired(String token) {
+        try {
+            Claims claims = getClaimsFromToken(token);
+            return claims.getExpiration() == null || claims.getExpiration().before(new Date());
+        } catch (ExpiredJwtException e) {
+            return true;
+        } catch (JwtException | IllegalArgumentException e) {
             return false;
         }
     }
@@ -43,6 +59,6 @@ public class JwtUtil {
     public String extractRole(String token) {
         Claims claims = getClaimsFromToken(token);
         Object roleObj = claims.get("role");
-        return roleObj != null ? roleObj.toString() : "ROLE_RECRUITER";
+        return roleObj != null ? roleObj.toString() : null;
     }
 }

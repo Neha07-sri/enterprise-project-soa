@@ -1,6 +1,7 @@
 package com.enterprise.job.entity;
 
 import jakarta.persistence.*;
+import jakarta.validation.constraints.NotBlank;
 import java.time.LocalDateTime;
 
 @Entity
@@ -11,9 +12,11 @@ public class Job {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @NotBlank(message = "Job title is required")
     @Column(nullable = false)
     private String title;
 
+    @NotBlank(message = "Department is required")
     @Column(nullable = false)
     private String department;
 
