@@ -119,6 +119,11 @@ public class PipelineService {
 
     @Transactional
     public CandidatePipeline moveStage(Long pipelineId, MoveStageRequest request) {
+        return moveStage(pipelineId, request, true);
+    }
+
+    @Transactional
+    public CandidatePipeline moveStage(Long pipelineId, MoveStageRequest request, boolean syncApplication) {
         if (request == null || request.getToStage() == null) {
             throw new BadRequestException("Target stage (toStage) is required");
         }
@@ -148,6 +153,26 @@ public class PipelineService {
 
         notifyStageChange(updatedPipeline, fromStage, toStage);
 
+        if (syncApplication && restTemplate != null && updatedPipeline.getApplicationId() != null) {
+            try {
+                Map<String, String> syncBody = new HashMap<>();
+                syncBody.put("status", toStage.name());
+                if (request.getComments() != null && !request.getComments().isBlank()) {
+                    syncBody.put("notes", request.getComments());
+                    if (toStage == PipelineStage.REJECTED) {
+                        syncBody.put("rejectionReason", request.getComments());
+                    }
+                }
+                restTemplate.postForEntity(
+                        "http://APPLICATION-SERVICE/api/applications/" + updatedPipeline.getApplicationId() + "/sync-status",
+                        syncBody,
+                        Map.class
+                );
+            } catch (Exception ex) {
+                log.warn("Could not sync Application Service for pipeline {}: {}", pipelineId, ex.getMessage());
+            }
+        }
+
         return updatedPipeline;
     }
 
@@ -156,14 +181,28 @@ public class PipelineService {
             return;
         }
         try {
-            Map<String, Object> payload = new HashMap<>();
-            payload.put("recipientId", pipeline.getAssignedRecruiterId() != null ? pipeline.getAssignedRecruiterId() : 3L);
-            payload.put("recipientEmail", pipeline.getCandidateEmail() != null ? pipeline.getCandidateEmail() : "recruiter@company.com");
-            payload.put("title", "Candidate Pipeline Update: " + (pipeline.getCandidateName() != null ? pipeline.getCandidateName() : "Candidate"));
-            payload.put("message", String.format("Moved from %s to %s for %s.",
+            Map<String, Object> recruiterPayload = new HashMap<>();
+            recruiterPayload.put("recipientId", pipeline.getAssignedRecruiterId() != null ? pipeline.getAssignedRecruiterId() : 3L);
+            recruiterPayload.put("recipientEmail", "recruiter@company.com");
+            recruiterPayload.put("title", "Candidate Pipeline Update: " + (pipeline.getCandidateName() != null ? pipeline.getCandidateName() : "Candidate"));
+            recruiterPayload.put("message", String.format("Moved from %s to %s for %s.",
                     fromStage, toStage, pipeline.getJobTitle() != null ? pipeline.getJobTitle() : "requisition"));
-            payload.put("type", "STAGE_CHANGE");
-            restTemplate.postForEntity("http://NOTIFICATION-SERVICE/api/notifications", payload, Map.class);
+            recruiterPayload.put("type", "STAGE_CHANGE");
+            restTemplate.postForEntity("http://NOTIFICATION-SERVICE/api/notifications", recruiterPayload, Map.class);
+
+            if (pipeline.getCandidateEmail() != null && !pipeline.getCandidateEmail().isBlank()) {
+                Map<String, Object> candidatePayload = new HashMap<>();
+                candidatePayload.put("recipientId", pipeline.getCandidateId());
+                candidatePayload.put("recipientEmail", pipeline.getCandidateEmail());
+                candidatePayload.put("recipientName", pipeline.getCandidateName() != null ? pipeline.getCandidateName() : "Candidate");
+                candidatePayload.put("title", "Pipeline Stage Updated: " + toStage);
+                candidatePayload.put("message", String.format("Your application for %s progressed from %s to %s.",
+                        pipeline.getJobTitle() != null ? pipeline.getJobTitle() : "the position", fromStage, toStage));
+                candidatePayload.put("eventType", "STAGE_CHANGE");
+                candidatePayload.put("statusBadge", toStage.name());
+                candidatePayload.put("jobTitle", pipeline.getJobTitle());
+                restTemplate.postForEntity("http://NOTIFICATION-SERVICE/api/notifications/status", candidatePayload, Map.class);
+            }
         } catch (Exception ex) {
             log.warn("Notification Service unavailable during stage transition notification: {}", ex.getMessage());
         }
@@ -173,6 +212,11 @@ public class PipelineService {
     public List<PipelineHistory> getPipelineHistory(Long pipelineId) {
         getPipelineById(pipelineId);
         return pipelineHistoryRepository.findByPipelineIdOrderByTimestampDesc(pipelineId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PipelineHistory> getAllHistory() {
+        return pipelineHistoryRepository.findAllByOrderByTimestampDesc();
     }
 
     @Transactional(readOnly = true)

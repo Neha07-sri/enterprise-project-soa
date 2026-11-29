@@ -4,7 +4,9 @@ import com.enterprise.notification.entity.Notification;
 import com.enterprise.notification.exception.BadRequestException;
 import com.enterprise.notification.exception.ResourceNotFoundException;
 import com.enterprise.notification.repository.NotificationRepository;
+import com.enterprise.notification.security.NotificationAuthPrincipal;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,13 +32,40 @@ public class NotificationService {
     }
 
     @Transactional(readOnly = true)
+    public List<Notification> getNotificationsForCaller(Long userId, String email, NotificationAuthPrincipal principal) {
+        if (principal == null) {
+            throw new AccessDeniedException("Authentication principal is required");
+        }
+        if (principal.isCandidate()) {
+            if (email != null && !email.isBlank() && !email.trim().equalsIgnoreCase(principal.email())) {
+                throw new AccessDeniedException("Access denied: candidates cannot query notifications by another email");
+            }
+            if (userId != null && (principal.userId() == null || !userId.equals(principal.userId()))) {
+                throw new AccessDeniedException("Access denied: candidates cannot query notifications by another userId");
+            }
+            return notificationRepository.findByRecipientEmailIgnoreCaseOrderByCreatedAtDesc(principal.email());
+        }
+        return getNotificationsForUser(userId, email);
+    }
+
+    @Transactional(readOnly = true)
     public List<Notification> getNotificationsForUser(Long userId, String email) {
         if (userId != null) {
             return notificationRepository.findByRecipientIdOrderByCreatedAtDesc(userId);
         } else if (email != null && !email.isBlank()) {
-            return notificationRepository.findByRecipientEmailOrderByCreatedAtDesc(email);
+            return notificationRepository.findByRecipientEmailIgnoreCaseOrderByCreatedAtDesc(email.trim());
         }
         return getAllNotifications();
+    }
+
+    @Transactional(readOnly = true)
+    public Notification getNotificationByIdForCaller(Long id, NotificationAuthPrincipal principal) {
+        if (principal == null) {
+            throw new AccessDeniedException("Authentication principal is required");
+        }
+        Notification notification = getNotificationById(id);
+        enforceCandidateOwnership(notification, principal);
+        return notification;
     }
 
     @Transactional(readOnly = true)
@@ -63,10 +92,26 @@ public class NotificationService {
     }
 
     @Transactional
+    public Notification markAsReadForCaller(Long id, NotificationAuthPrincipal principal) {
+        Notification notification = getNotificationByIdForCaller(id, principal);
+        notification.setRead(true);
+        return notificationRepository.save(notification);
+    }
+
+    @Transactional
     public Notification markAsRead(Long id) {
         Notification notification = getNotificationById(id);
         notification.setRead(true);
         return notificationRepository.save(notification);
+    }
+
+    private void enforceCandidateOwnership(Notification notification, NotificationAuthPrincipal principal) {
+        if (principal.isCandidate()) {
+            String ownerEmail = notification.getRecipientEmail();
+            if (ownerEmail == null || !ownerEmail.trim().equalsIgnoreCase(principal.email())) {
+                throw new AccessDeniedException("Access denied: you may only access your own notifications");
+            }
+        }
     }
 
     @Transactional

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { ArrowRight, History, UserCheck, ChevronRight, Calendar, Sparkles, CheckCircle2, Clock, AlertCircle } from 'lucide-react';
+import { ArrowRight, History, UserCheck, ChevronRight } from 'lucide-react';
 import api from '../services/api';
-import store from '../services/store';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
 const STAGES = [
@@ -10,6 +10,8 @@ const STAGES = [
   { key: 'SHORTLISTED', label: 'SHORTLISTED', color: 'bg-blue-950/50 text-blue-300 border-blue-700/60' },
   { key: 'INTERVIEW', label: 'INTERVIEW', color: 'bg-amber-950/50 text-amber-300 border-amber-700/60' },
   { key: 'SELECTED', label: 'SELECTED', color: 'bg-emerald-950/60 text-emerald-300 border-emerald-600/70' },
+  { key: 'OFFER', label: 'OFFER', color: 'bg-cyan-950/60 text-cyan-300 border-cyan-600/70' },
+  { key: 'HIRED', label: 'HIRED', color: 'bg-emerald-900/70 text-emerald-200 border-emerald-500/70' },
   { key: 'REJECTED', label: 'REJECTED', color: 'bg-rose-950/50 text-rose-300 border-rose-700/60' },
   { key: 'ON_HOLD', label: 'ON HOLD', color: 'bg-purple-950/50 text-purple-300 border-purple-700/60' },
 ];
@@ -17,6 +19,8 @@ const STAGES = [
 const STAGE_ORDER = ['APPLIED', 'SCREENING', 'SHORTLISTED', 'INTERVIEW', 'SELECTED'];
 
 const KanbanBoard = ({ kanbanData = {}, onRefresh, searchQuery = '' }) => {
+  const { user } = useAuth();
+  const isHrOrAdmin = user?.role === 'HR_MANAGER' || user?.role === 'HR' || user?.role === 'ADMIN';
   const toast = useToast();
   const [selectedCard, setSelectedCard] = useState(null);
   const [targetStage, setTargetStage] = useState('');
@@ -48,34 +52,22 @@ const KanbanBoard = ({ kanbanData = {}, onRefresh, searchQuery = '' }) => {
     const oldStage = card.currentStage || card.stage || 'APPLIED';
 
     try {
-      // 1. Move backend pipeline stage
       await api.post(`/pipeline/${card.id}/move`, {
         toStage: newStage,
         forceMove: true,
-        movedByName: 'Talent Acquisition',
+        movedByUserId: user?.id || 1,
+        movedByName: user?.name || 'Talent Acquisition',
         comments: note || `Candidate transitioned from ${oldStage} to ${newStage}`
       });
 
-      // 2. Sync application status in backend
-      if (card.applicationId) {
-        try {
-          await api.patch(`/applications/${card.applicationId}/status`, { status: newStage });
-        } catch (appErr) {}
-      }
-
-      // 3. Sync candidate status in backend
       if (card.candidateId) {
         try {
           await api.patch(`/candidates/${card.candidateId}/status`, { status: newStage });
         } catch (candErr) {}
       }
 
-      store.logActivity(`${card.candidateName} moved from ${oldStage} to ${newStage}`, 'Recruiter');
-      store.logAudit('Recruiter', 'RECRUITER', 'MOVE_STAGE', 'PIPELINE', `PIPE-${card.id}`, `Moved ${card.candidateName} stage to ${newStage}`);
-
       toast.success(`${card.candidateName} successfully transitioned to ${newStage}`);
     } catch (err) {
-      console.error('Stage transition error:', err);
       toast.error(err.response?.data?.message || 'Failed to move candidate stage.');
     } finally {
       setMoving(false);
@@ -253,7 +245,7 @@ const KanbanBoard = ({ kanbanData = {}, onRefresh, searchQuery = '' }) => {
                   onChange={(e) => setTargetStage(e.target.value)}
                   className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100 focus:outline-none focus:border-cyan-500"
                 >
-                  {STAGES.map((s) => (
+                  {STAGES.filter(s => isHrOrAdmin || (s.key !== 'OFFER' && s.key !== 'HIRED')).map((s) => (
                     <option key={s.key} value={s.key}>{s.label}</option>
                   ))}
                 </select>

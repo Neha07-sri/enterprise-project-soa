@@ -101,6 +101,7 @@ const Sidebar = () => {
               { name: 'Pipeline Kanban', path: '/pipeline', icon: GitMerge },
               { name: 'Interview Oversight', path: '/interviews', icon: Calendar },
               { name: 'Audit Trail', path: '/audit', icon: ShieldCheck },
+              { name: 'Notifications', path: '/notifications', icon: Bell },
             ]
           }
         ];
@@ -121,6 +122,7 @@ const Sidebar = () => {
               { name: 'Candidates Directory', path: '/candidates', icon: Users },
               { name: 'Interview Coordination', path: '/interviews', icon: Calendar },
               { name: 'Recruitment Metrics', path: '/analytics', icon: BarChart3 },
+              { name: 'Notifications', path: '/notifications', icon: Bell },
             ]
           }
         ];
@@ -132,6 +134,7 @@ const Sidebar = () => {
               { name: 'Evaluator Dashboard', path: '/', icon: LayoutDashboard },
               { name: 'Assigned Interviews', path: '/interviews', icon: Calendar },
               { name: 'Candidate Dossiers', path: '/candidates', icon: Users },
+              { name: 'Notifications', path: '/notifications', icon: Bell },
             ]
           }
         ];

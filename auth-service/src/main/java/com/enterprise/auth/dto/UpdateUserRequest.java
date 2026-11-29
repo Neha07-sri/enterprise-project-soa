@@ -12,6 +12,8 @@ public class UpdateUserRequest {
     @Size(min = 6, message = "Password must be at least 6 characters")
     private String password;
 
+    private Boolean active;
+
     public UpdateUserRequest() {}
 
     public UpdateUserRequest(String name, Role role, String department, String password) {
@@ -32,4 +34,7 @@ public class UpdateUserRequest {
 
     public String getPassword() { return password; }
     public void setPassword(String password) { this.password = password; }
+
+    public Boolean getActive() { return active; }
+    public void setActive(Boolean active) { this.active = active; }
 }

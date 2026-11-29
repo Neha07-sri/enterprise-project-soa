@@ -71,6 +71,12 @@ class JobControllerTest {
         // MISSING (404)
         mockMvc.perform(get("/api/jobs/" + id))
                 .andExpect(status().isNotFound());
+
+        // INSTANCE INFO FOR LOAD BALANCER VERIFICATION (200)
+        mockMvc.perform(get("/api/jobs/instance-info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.service").value("JOB-SERVICE"))
+                .andExpect(jsonPath("$.port").isNotEmpty());
     }
 
     @Test

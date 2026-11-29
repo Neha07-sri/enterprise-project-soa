@@ -69,3 +69,12 @@ desktop.ini
 scratch/
 tmp/
 *.tmp
+
+# Terraform state & variable files
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+tfplan
+crash.log

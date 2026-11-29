@@ -164,4 +164,108 @@ class JwtAuthenticationFilterTest {
         filter.filter(exchange, chain).block();
         assertThat(forwarded.get()).isTrue();
     }
+
+    @Test
+    void spoofedIdentityHeadersAreStrippedAndOverwrittenWithJwtClaims() {
+        String candidateToken = mintToken("real.candidate@company.com", "CANDIDATE", 60_000);
+        MockServerWebExchange exchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/notifications")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken)
+                        .header("X-User-Email", "victim@company.com")
+                        .header("X-User-Roles", "ADMIN")
+                        .header("X-Internal-Service-Key", "forged-key")
+                        .build());
+
+        AtomicBoolean forwarded = new AtomicBoolean(false);
+        GatewayFilterChain chain = ex -> {
+            forwarded.set(true);
+            assertThat(ex.getRequest().getHeaders().getFirst("X-User-Email")).isEqualTo("real.candidate@company.com");
+            assertThat(ex.getRequest().getHeaders().getFirst("X-User-Roles")).isEqualTo("CANDIDATE");
+            assertThat(ex.getRequest().getHeaders().getFirst("X-Internal-Service-Key")).isNull();
+            return Mono.empty();
+        };
+
+        filter.filter(exchange, chain).block();
+        assertThat(forwarded.get()).isTrue();
+    }
+
+    @Test
+    void candidateCanMarkOwnNotificationReadButCannotModifyOrScheduleInterviews() {
+        String candidateToken = mintToken("real.candidate@company.com", "CANDIDATE", 60_000);
+
+        MockServerWebExchange markRead = MockServerWebExchange.from(
+                MockServerHttpRequest.put("/api/notifications/5/read")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken)
+                        .build());
+        AtomicBoolean readAllowed = new AtomicBoolean(false);
+        filter.filter(markRead, ex -> {
+            readAllowed.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(readAllowed.get()).isTrue();
+
+        MockServerWebExchange fullEditNotif = MockServerWebExchange.from(
+                MockServerHttpRequest.put("/api/notifications/5")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken)
+                        .build());
+        filter.filter(fullEditNotif, ex -> Mono.empty()).block();
+        assertThat(fullEditNotif.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        MockServerWebExchange rescheduleInterview = MockServerWebExchange.from(
+                MockServerHttpRequest.put("/api/interviews/1/reschedule")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken)
+                        .build());
+        filter.filter(rescheduleInterview, ex -> Mono.empty()).block();
+        assertThat(rescheduleInterview.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    void roleMatrixEnforcesHrRecruiterInterviewerAndCandidateBoundaries() {
+        String hrToken = mintToken("hr@company.com", "HR_MANAGER", 60_000);
+        String recruiterToken = mintToken("recruiter@company.com", "RECRUITER", 60_000);
+        String interviewerToken = mintToken("interviewer@company.com", "INTERVIEWER", 60_000);
+        String candidateToken = mintToken("candidate@company.com", "CANDIDATE", 60_000);
+
+        // HR cannot mutate /api/auth/users/**
+        MockServerWebExchange hrDeleteUser = MockServerWebExchange.from(
+                MockServerHttpRequest.delete("/api/auth/users/5")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + hrToken).build());
+        filter.filter(hrDeleteUser, ex -> Mono.empty()).block();
+        assertThat(hrDeleteUser.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        // Recruiter can GET interviewers, but not GET /api/auth/users
+        MockServerWebExchange recInterviewers = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/auth/users/interviewers")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + recruiterToken).build());
+        AtomicBoolean recAllowed = new AtomicBoolean(false);
+        filter.filter(recInterviewers, ex -> {
+            recAllowed.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(recAllowed.get()).isTrue();
+
+        // Interviewer cannot schedule interviews, but can submit feedback
+        MockServerWebExchange intSchedule = MockServerWebExchange.from(
+                MockServerHttpRequest.post("/api/interviews")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + interviewerToken).build());
+        filter.filter(intSchedule, ex -> Mono.empty()).block();
+        assertThat(intSchedule.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+
+        MockServerWebExchange intFeedback = MockServerWebExchange.from(
+                MockServerHttpRequest.put("/api/interviews/10/feedback")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + interviewerToken).build());
+        AtomicBoolean fbAllowed = new AtomicBoolean(false);
+        filter.filter(intFeedback, ex -> {
+            fbAllowed.set(true);
+            return Mono.empty();
+        }).block();
+        assertThat(fbAllowed.get()).isTrue();
+
+        // Candidate cannot list all candidates
+        MockServerWebExchange candList = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/candidates")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + candidateToken).build());
+        filter.filter(candList, ex -> Mono.empty()).block();
+        assertThat(candList.getResponse().getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    }
 }

@@ -3,6 +3,7 @@ package com.enterprise.application.service;
 import com.enterprise.application.entity.Application;
 import com.enterprise.application.exception.BadRequestException;
 import com.enterprise.application.exception.DuplicateApplicationException;
+import com.enterprise.application.exception.ForbiddenException;
 import com.enterprise.application.exception.ResourceNotFoundException;
 import com.enterprise.application.repository.ApplicationRepository;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,9 +12,15 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Service
 public class ApplicationService {
+
+    private static final Set<String> VALID_STATUSES = Set.of(
+            "APPLIED", "SCREENING", "IN_REVIEW", "SHORTLISTED",
+            "INTERVIEW", "SELECTED", "OFFER", "HIRED", "REJECTED", "ON_HOLD"
+    );
 
     @Autowired
     private ApplicationRepository applicationRepository;
@@ -64,13 +71,31 @@ public class ApplicationService {
         }
 
         Application saved = applicationRepository.save(application);
+        interServiceClient.initializePipeline(saved, candidateInfo);
         interServiceClient.notifyApplicationCreated(
                 saved.getRecruiterId(),
                 "recruiter@company.com",
                 saved.getCandidateName(),
                 saved.getJobTitle()
         );
+        interServiceClient.notifyCandidateStatusChange(
+                saved.getCandidateId(),
+                saved.getCandidateEmail(),
+                saved.getCandidateName(),
+                saved.getJobTitle(),
+                saved.getStatus()
+        );
         return saved;
+    }
+
+    public void verifyCandidateOwnership(Long candidateId, String expectedEmail) {
+        Map<String, Object> candidateInfo = interServiceClient.verifyCandidateExists(candidateId);
+        String candEmail = candidateInfo != null && candidateInfo.get("email") != null
+                ? candidateInfo.get("email").toString().trim()
+                : "";
+        if (expectedEmail == null || !candEmail.equalsIgnoreCase(expectedEmail.trim())) {
+            throw new ForbiddenException("Access denied: you may only access or submit your own candidate records");
+        }
     }
 
     @Transactional(readOnly = true)
@@ -123,17 +148,62 @@ public class ApplicationService {
         if (updated.getRecruiterName() != null) existing.setRecruiterName(updated.getRecruiterName());
         if (updated.getCoverLetter() != null) existing.setCoverLetter(updated.getCoverLetter());
         if (updated.getMatchScore() != null) existing.setMatchScore(updated.getMatchScore());
+        if (updated.getRejectionReason() != null) existing.setRejectionReason(updated.getRejectionReason());
+        if (updated.getNotes() != null) existing.setNotes(updated.getNotes());
         return applicationRepository.save(existing);
     }
 
     @Transactional
     public Application updateStatus(Long id, String status) {
+        return updateStatus(id, status, null, null, true);
+    }
+
+    @Transactional
+    public Application updateStatus(Long id, String status, String rejectionReason, String notes, boolean syncPipeline) {
         if (status == null || status.isBlank()) {
             throw new BadRequestException("Application status is required");
         }
+        String normalizedStatus = status.trim().toUpperCase();
+        if (!VALID_STATUSES.contains(normalizedStatus)) {
+            throw new BadRequestException("Unsupported application status: " + status);
+        }
         Application app = getApplicationById(id);
-        app.setStatus(status);
-        return applicationRepository.save(app);
+        app.setStatus(normalizedStatus);
+        if (rejectionReason != null) {
+            app.setRejectionReason(rejectionReason.trim());
+        } else if (!"REJECTED".equals(normalizedStatus)) {
+            app.setRejectionReason(null);
+        }
+        if (notes != null) {
+            app.setNotes(notes.trim());
+        }
+        Application saved = applicationRepository.save(app);
+        if (rejectionReason != null && !rejectionReason.isBlank()) {
+            interServiceClient.notifyCandidateStatusChange(
+                    saved.getCandidateId(),
+                    saved.getCandidateEmail(),
+                    saved.getCandidateName(),
+                    saved.getJobTitle(),
+                    saved.getStatus(),
+                    saved.getRejectionReason()
+            );
+        } else {
+            interServiceClient.notifyCandidateStatusChange(
+                    saved.getCandidateId(),
+                    saved.getCandidateEmail(),
+                    saved.getCandidateName(),
+                    saved.getJobTitle(),
+                    saved.getStatus()
+            );
+        }
+        if (syncPipeline) {
+            interServiceClient.syncPipelineStage(
+                    saved.getId(),
+                    saved.getStatus(),
+                    rejectionReason != null && !rejectionReason.isBlank() ? rejectionReason : notes
+            );
+        }
+        return saved;
     }
 
     @Transactional

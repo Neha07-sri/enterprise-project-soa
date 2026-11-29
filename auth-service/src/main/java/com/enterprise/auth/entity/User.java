@@ -26,9 +26,12 @@ public class User {
 
     private String department;
 
+    private Boolean active = true;
+
     private LocalDateTime createdAt;
 
     public User() {
+        this.active = true;
     }
 
     public User(String name, String email, String password, Role role, String department) {
@@ -37,6 +40,7 @@ public class User {
         this.password = password;
         this.role = role;
         this.department = department;
+        this.active = true;
         this.createdAt = LocalDateTime.now();
     }
 
@@ -44,6 +48,9 @@ public class User {
     public void prePersist() {
         if (this.createdAt == null) {
             this.createdAt = LocalDateTime.now();
+        }
+        if (this.active == null) {
+            this.active = true;
         }
     }
 
@@ -101,5 +108,17 @@ public class User {
 
     public void setCreatedAt(LocalDateTime createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Boolean getActive() {
+        return active;
+    }
+
+    public boolean isActive() {
+        return !Boolean.FALSE.equals(active);
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
     }
 }

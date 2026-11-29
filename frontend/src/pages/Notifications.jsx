@@ -1,20 +1,25 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { Bell, Check, Sparkles, CheckCircle2, Clock, CheckCheck, Inbox } from 'lucide-react';
+import { Bell, Check, Clock, CheckCheck, Inbox } from 'lucide-react';
 
 const Notifications = () => {
+  const { user } = useAuth();
   const toast = useToast();
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
+  const isCandidate = user?.role === 'CANDIDATE';
 
   const fetchNotifications = async () => {
     setLoading(true);
     try {
       const res = await api.get('/notifications');
-      setNotifications(res.data || []);
+      const list = Array.isArray(res.data) ? [...res.data].sort((a, b) => (b.id || 0) - (a.id || 0)) : [];
+      setNotifications(list);
     } catch (err) {
       console.error(err);
+      toast.error(err.response?.data?.message || 'Unable to load notifications.');
     } finally {
       setLoading(false);
     }
@@ -22,7 +27,7 @@ const Notifications = () => {
 
   useEffect(() => {
     fetchNotifications();
-  }, []);
+  }, [user?.email]);
 
   const markAsRead = async (id) => {
     try {
@@ -53,14 +58,18 @@ const Notifications = () => {
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-100 flex items-center space-x-2">
-                <span>Platform Activity & Notifications</span>
+                <span>{isCandidate ? 'My Interview & Application Notifications' : 'Platform Activity & Notifications'}</span>
                 {unreadCount > 0 && (
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 border border-cyan-500/30">
                     {unreadCount} Unread
                   </span>
                 )}
               </h1>
-              <p className="text-xs text-slate-400 mt-0.5">Real-time event feed for candidate movements, interviews, and offers</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isCandidate
+                  ? 'Personal interview schedules, reschedules, evaluations, and application status updates'
+                  : 'Real-time event feed for candidate movements, interviews, and offers'}
+              </p>
             </div>
           </div>
         </div>
@@ -97,9 +106,10 @@ const Notifications = () => {
             >
               <div className="flex items-start space-x-3.5">
                 <div className={`p-2 rounded-xl border mt-0.5 ${
-                  n.type === 'STAGE_CHANGE' ? 'bg-amber-950/50 text-amber-400 border-amber-800' :
-                  n.type === 'INTERVIEW_SCHEDULED' ? 'bg-cyan-950/50 text-cyan-400 border-cyan-800' :
-                  n.type === 'OFFER_EXTENDED' ? 'bg-emerald-950/50 text-emerald-400 border-emerald-800' :
+                  n.type === 'STAGE_CHANGE' || n.type === 'APPLICATION_STATUS_UPDATED' ? 'bg-amber-950/50 text-amber-400 border-amber-800' :
+                  n.type === 'INTERVIEW_SCHEDULED' || n.type === 'INTERVIEW_RESCHEDULED' ? 'bg-cyan-950/50 text-cyan-400 border-cyan-800' :
+                  n.type === 'INTERVIEW_CANCELLED' ? 'bg-rose-950/50 text-rose-400 border-rose-800' :
+                  n.type === 'OFFER_EXTENDED' || n.type === 'INTERVIEW_EVALUATED' ? 'bg-emerald-950/50 text-emerald-400 border-emerald-800' :
                   'bg-purple-950/50 text-purple-400 border-purple-800'
                 }`}>
                   <Bell className="w-4 h-4" />

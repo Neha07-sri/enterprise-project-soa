@@ -1,5 +1,5 @@
 server:
-  port: 8084
+  port: ${SERVER_PORT:8084}
 
 spring:
   application:
@@ -28,11 +28,19 @@ eureka:
     register-with-eureka: true
     fetch-registry: true
   instance:
-    hostname: localhost
-    prefer-ip-address: false
+    hostname: ${EUREKA_INSTANCE_HOSTNAME:localhost}
+    prefer-ip-address: ${EUREKA_INSTANCE_PREFER_IP_ADDRESS:false}
+    instance-id: ${spring.application.name}:${EUREKA_INSTANCE_HOSTNAME:localhost}:${server.port}:${random.value}
 
 management:
   endpoints:
     web:
       exposure:
         include: health,info
+
+jwt:
+  secret: ${JWT_SECRET:}
+
+internal:
+  service:
+    key: ${INTERNAL_SERVICE_SECRET:${JWT_SECRET:}}

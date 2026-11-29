@@ -1,32 +1,90 @@
 import React, { useState, useEffect } from 'react';
-import store from '../services/store';
-import { ShieldCheck, Search, Filter, Download, FileText, CheckCircle2 } from 'lucide-react';
+import api from '../services/api';
+import { ShieldCheck, Search, Download, RefreshCw } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
 
 const Audit = () => {
   const toast = useToast();
-  const [logs, setLogs] = useState(store.getAuditLog());
+  const [rawLogs, setRawLogs] = useState([]);
+  const [logs, setLogs] = useState([]);
   const [filterRole, setFilterRole] = useState('');
   const [filterAction, setFilterAction] = useState('');
   const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  const fetchAuditEvents = async () => {
+    setLoading(true);
+    try {
+      const [histRes, notifRes] = await Promise.allSettled([
+        api.get('/pipeline/history/all'),
+        api.get('/notifications')
+      ]);
+
+      const events = [];
+      if (histRes.status === 'fulfilled' && Array.isArray(histRes.value.data)) {
+        histRes.value.data.forEach((h) => {
+          events.push({
+            id: `pipe-${h.id}`,
+            timestamp: h.timestamp ? new Date(h.timestamp).toLocaleString() : '',
+            rawTime: h.timestamp || '',
+            user: h.movedByName || 'Recruitment Staff',
+            role: h.toStage === 'OFFER' || h.toStage === 'HIRED' || h.toStage === 'SELECTED' ? 'HR_MANAGER' : 'RECRUITER',
+            action: h.fromStage ? 'MOVE_STAGE' : 'CREATE',
+            entity: 'PIPELINE',
+            entityId: `PIPE-${h.pipelineId}`,
+            details: `${h.fromStage ? `${h.fromStage} -> ` : ''}${h.toStage}${h.comments ? ` (${h.comments})` : ''}`
+          });
+        });
+      }
+
+      if (notifRes.status === 'fulfilled' && Array.isArray(notifRes.value.data)) {
+        notifRes.value.data.forEach((n) => {
+          events.push({
+            id: `notif-${n.id}`,
+            timestamp: n.createdAt ? new Date(n.createdAt).toLocaleString() : '',
+            rawTime: n.createdAt || '',
+            user: n.recipientEmail || 'System Notification',
+            role: 'SYSTEM',
+            action: n.type || 'NOTIFY',
+            entity: 'NOTIFICATION',
+            entityId: `NTF-${n.id}`,
+            details: `${n.title || ''}${n.message ? ` — ${n.message}` : ''}`
+          });
+        });
+      }
+
+      events.sort((a, b) => (b.rawTime || '').localeCompare(a.rawTime || ''));
+      setRawLogs(events);
+    } catch (err) {
+      toast.error('Failed to load real-time audit trail from microservices.');
+      setRawLogs([]);
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    let list = store.getAuditLog();
+    fetchAuditEvents();
+  }, []);
+
+  useEffect(() => {
+    let list = [...rawLogs];
     if (filterRole) {
-      list = list.filter(l => l.role === filterRole);
+      list = list.filter(l => l.role === filterRole || (filterRole === 'HR' && l.role === 'HR_MANAGER'));
     }
     if (filterAction) {
       list = list.filter(l => l.action === filterAction);
     }
     if (search) {
-      list = list.filter(l => 
-        (l.user && l.user.toLowerCase().includes(search.toLowerCase())) ||
-        (l.details && l.details.toLowerCase().includes(search.toLowerCase())) ||
-        (l.entityId && l.entityId.toLowerCase().includes(search.toLowerCase()))
+      const q = search.toLowerCase();
+      list = list.filter(l =>
+        (l.user && l.user.toLowerCase().includes(q)) ||
+        (l.details && l.details.toLowerCase().includes(q)) ||
+        (l.entityId && l.entityId.toLowerCase().includes(q))
       );
     }
     setLogs(list);
-  }, [filterRole, filterAction, search]);
+  }, [rawLogs, filterRole, filterAction, search]);
 
   const handleExportCSV = () => {
     try {
@@ -116,10 +174,10 @@ const Audit = () => {
           >
             <option value="">All Roles</option>
             <option value="ADMIN">ADMIN</option>
-            <option value="HR">HR</option>
+            <option value="HR_MANAGER">HR_MANAGER</option>
             <option value="RECRUITER">RECRUITER</option>
             <option value="INTERVIEWER">INTERVIEWER</option>
-            <option value="CANDIDATE">CANDIDATE</option>
+            <option value="SYSTEM">SYSTEM</option>
           </select>
         </div>
 
@@ -131,12 +189,19 @@ const Audit = () => {
           >
             <option value="">All Actions</option>
             <option value="CREATE">CREATE</option>
-            <option value="UPDATE">UPDATE</option>
             <option value="MOVE_STAGE">MOVE_STAGE</option>
-            <option value="SUBMIT_FEEDBACK">SUBMIT_FEEDBACK</option>
-            <option value="LOGIN">LOGIN</option>
+            <option value="APPLICATION_RECEIVED">APPLICATION_RECEIVED</option>
+            <option value="APPLICATION_STATUS_UPDATED">STATUS_UPDATED</option>
+            <option value="INTERVIEW_SCHEDULED">INTERVIEW_SCHEDULED</option>
           </select>
         </div>
+        <button
+          onClick={fetchAuditEvents}
+          className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs flex items-center space-x-1.5"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-cyan-400' : ''}`} />
+          <span>Refresh</span>
+        </button>
       </div>
 
       <div className="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">

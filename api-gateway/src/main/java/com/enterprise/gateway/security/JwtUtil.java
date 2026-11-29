@@ -61,4 +61,10 @@ public class JwtUtil {
         Object roleObj = claims.get("role");
         return roleObj != null ? roleObj.toString() : null;
     }
+
+    public String extractUserId(String token) {
+        Claims claims = getClaimsFromToken(token);
+        Object userIdObj = claims.get("userId");
+        return userIdObj != null ? userIdObj.toString() : null;
+    }
 }

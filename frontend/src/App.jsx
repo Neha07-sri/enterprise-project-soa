@@ -29,13 +29,16 @@ import CandidateApplications from './pages/candidate/CandidateApplications';
 import CandidateInterviews from './pages/candidate/CandidateInterviews';
 import CandidateProfile from './pages/candidate/CandidateProfile';
 
-const ProtectedLayout = ({ children }) => {
+const ProtectedLayout = ({ children, allowedRoles = null }) => {
   const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
   }
   if (user?.role === 'CANDIDATE') {
     return <Navigate to="/candidate/dashboard" replace />;
+  }
+  if (allowedRoles && user?.role && !allowedRoles.includes(user.role)) {
+    return <Navigate to="/" replace />;
   }
 
   return (
@@ -52,9 +55,12 @@ const ProtectedLayout = ({ children }) => {
 };
 
 const CandidateProtectedLayout = ({ children }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) {
     return <Navigate to="/login" replace />;
+  }
+  if (user?.role && user.role !== 'CANDIDATE') {
+    return <Navigate to="/" replace />;
   }
 
   return (
@@ -77,20 +83,21 @@ function AppRoutes() {
       <Route path="/candidate/jobs" element={<CandidateProtectedLayout><CandidateJobs /></CandidateProtectedLayout>} />
       <Route path="/candidate/applications" element={<CandidateProtectedLayout><CandidateApplications /></CandidateProtectedLayout>} />
       <Route path="/candidate/interviews" element={<CandidateProtectedLayout><CandidateInterviews /></CandidateProtectedLayout>} />
+      <Route path="/candidate/notifications" element={<CandidateProtectedLayout><Notifications /></CandidateProtectedLayout>} />
       <Route path="/candidate/profile" element={<CandidateProtectedLayout><CandidateProfile /></CandidateProtectedLayout>} />
 
       {/* Internal Staff Routes */}
       <Route path="/" element={<ProtectedLayout><Dashboard /></ProtectedLayout>} />
-      <Route path="/candidates" element={<ProtectedLayout><Candidates /></ProtectedLayout>} />
-      <Route path="/candidates/:id" element={<ProtectedLayout><CandidateDetails /></ProtectedLayout>} />
-      <Route path="/jobs" element={<ProtectedLayout><Jobs /></ProtectedLayout>} />
-      <Route path="/jobs/:id" element={<ProtectedLayout><JobDetails /></ProtectedLayout>} />
-      <Route path="/applications" element={<ProtectedLayout><Applications /></ProtectedLayout>} />
-      <Route path="/interviews" element={<ProtectedLayout><Interviews /></ProtectedLayout>} />
-      <Route path="/pipeline" element={<ProtectedLayout><Pipeline /></ProtectedLayout>} />
-      <Route path="/users" element={<ProtectedLayout><Users /></ProtectedLayout>} />
-      <Route path="/analytics" element={<ProtectedLayout><Analytics /></ProtectedLayout>} />
-      <Route path="/audit" element={<ProtectedLayout><Audit /></ProtectedLayout>} />
+      <Route path="/candidates" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER', 'INTERVIEWER']}><Candidates /></ProtectedLayout>} />
+      <Route path="/candidates/:id" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER', 'INTERVIEWER']}><CandidateDetails /></ProtectedLayout>} />
+      <Route path="/jobs" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER', 'INTERVIEWER']}><Jobs /></ProtectedLayout>} />
+      <Route path="/jobs/:id" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER', 'INTERVIEWER']}><JobDetails /></ProtectedLayout>} />
+      <Route path="/applications" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER']}><Applications /></ProtectedLayout>} />
+      <Route path="/interviews" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER', 'INTERVIEWER']}><Interviews /></ProtectedLayout>} />
+      <Route path="/pipeline" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER']}><Pipeline /></ProtectedLayout>} />
+      <Route path="/users" element={<ProtectedLayout allowedRoles={['ADMIN']}><Users /></ProtectedLayout>} />
+      <Route path="/analytics" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR', 'RECRUITER']}><Analytics /></ProtectedLayout>} />
+      <Route path="/audit" element={<ProtectedLayout allowedRoles={['ADMIN', 'HR_MANAGER', 'HR']}><Audit /></ProtectedLayout>} />
       <Route path="/notifications" element={<ProtectedLayout><Notifications /></ProtectedLayout>} />
       <Route path="/profile" element={<ProtectedLayout><Profile /></ProtectedLayout>} />
 

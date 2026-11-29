@@ -15,6 +15,26 @@ export const AuthProvider = ({ children }) => {
   const [token, setToken] = useState(() => localStorage.getItem('token') || null);
   const [loading, setLoading] = useState(false);
 
+  useEffect(() => {
+    let active = true;
+    const verifySession = async () => {
+      if (!token) return;
+      try {
+        const res = await api.get('/auth/validate', { params: { token } });
+        if (active && res.data && res.data.valid === false) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('user');
+          setToken(null);
+          setUser(null);
+        }
+      } catch (err) {
+        // Keep session only if backend unreachable; 401 interceptor handles expired tokens on API calls
+      }
+    };
+    verifySession();
+    return () => { active = false; };
+  }, [token]);
+
   const login = async (email, password) => {
     setLoading(true);
     try {

@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import store from '../services/store';
-import { BarChart3, TrendingUp, Award, CheckCircle2, XCircle, Users, Briefcase, RefreshCw, Layers, ArrowUpRight, Clock, Target } from 'lucide-react';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell, PieChart, Pie, AreaChart, Area } from 'recharts';
+import { BarChart3, Award, Users, Briefcase, RefreshCw, Layers, ArrowUpRight, Clock, Target } from 'lucide-react';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from 'recharts';
 
 const STAGE_COLORS = {
   APPLIED: '#64748b',
@@ -35,11 +34,11 @@ const Analytics = () => {
         api.get('/interviews')
       ]);
 
-      const realPipe = pipeRes.status === 'fulfilled' && pipeRes.value.data ? pipeRes.value.data : store.getPipeline();
-      const realCand = candRes.status === 'fulfilled' && candRes.value.data ? candRes.value.data : store.getCandidates();
-      const realJobs = jobRes.status === 'fulfilled' && jobRes.value.data ? jobRes.value.data : store.getJobs();
-      const realApps = appRes.status === 'fulfilled' && appRes.value.data ? appRes.value.data : store.getApplications();
-      const realInts = intRes.status === 'fulfilled' && intRes.value.data ? intRes.value.data : store.getInterviews();
+      const realPipe = pipeRes.status === 'fulfilled' && Array.isArray(pipeRes.value.data) ? pipeRes.value.data : [];
+      const realCand = candRes.status === 'fulfilled' && Array.isArray(candRes.value.data) ? candRes.value.data : [];
+      const realJobs = jobRes.status === 'fulfilled' && Array.isArray(jobRes.value.data) ? jobRes.value.data : [];
+      const realApps = appRes.status === 'fulfilled' && Array.isArray(appRes.value.data) ? appRes.value.data : [];
+      const realInts = intRes.status === 'fulfilled' && Array.isArray(intRes.value.data) ? intRes.value.data : [];
 
       setPipeline(realPipe);
       setCandidates(realCand);
@@ -63,7 +62,7 @@ const Analytics = () => {
     SCREENING: pipeline.filter(p => (p.currentStage || p.stage) === 'SCREENING').length,
     SHORTLISTED: pipeline.filter(p => (p.currentStage || p.stage) === 'SHORTLISTED').length,
     INTERVIEW: pipeline.filter(p => (p.currentStage || p.stage) === 'INTERVIEW').length,
-    SELECTED: pipeline.filter(p => (p.currentStage || p.stage) === 'SELECTED' || (p.currentStage || p.stage) === 'HIRED').length,
+    SELECTED: pipeline.filter(p => ['SELECTED', 'OFFER', 'HIRED'].includes(p.currentStage || p.stage)).length,
     REJECTED: pipeline.filter(p => (p.currentStage || p.stage) === 'REJECTED').length,
     ON_HOLD: pipeline.filter(p => (p.currentStage || p.stage) === 'ON_HOLD').length
   };
@@ -84,28 +83,42 @@ const Analytics = () => {
   }));
 
   const selectedCount = stageCounts.SELECTED;
-  const totalVolume = pipeline.length || applications.length || 1;
-  const conversionRate = ((selectedCount / totalVolume) * 100).toFixed(1);
+  const totalVolume = pipeline.length || applications.length || 0;
+  const conversionRate = totalVolume > 0 ? ((selectedCount / totalVolume) * 100).toFixed(1) : '0.0';
   const completedInterviews = interviews.filter(i => i.status === 'COMPLETED').length;
 
-  const recruiterWorkload = [
-    {
-      name: 'Lead Recruiter',
-      jobsCount: jobs.length,
-      appsCount: applications.length,
-      shortlistedCount: stageCounts.SHORTLISTED,
-      interviewsCount: interviews.length,
-      hiresCount: selectedCount
-    },
-    {
-      name: 'Meera Nair',
-      jobsCount: Math.max(1, Math.floor(jobs.length / 2)),
-      appsCount: Math.max(2, Math.floor(applications.length / 2)),
-      shortlistedCount: Math.max(1, Math.floor(stageCounts.SHORTLISTED / 2)),
-      interviewsCount: Math.max(1, Math.floor(interviews.length / 2)),
-      hiresCount: Math.max(1, Math.floor(selectedCount / 2))
+  const recruiterWorkloadMap = {};
+  applications.forEach(a => {
+    const rName = a.recruiterName || 'Unassigned';
+    if (!recruiterWorkloadMap[rName]) {
+      recruiterWorkloadMap[rName] = {
+        name: rName,
+        jobIds: new Set(),
+        appsCount: 0,
+        shortlistedCount: 0,
+        interviewsCount: 0,
+        hiresCount: 0,
+        appIds: new Set()
+      };
     }
-  ];
+    const entry = recruiterWorkloadMap[rName];
+    entry.appsCount += 1;
+    if (a.jobId) entry.jobIds.add(a.jobId);
+    if (a.id) entry.appIds.add(String(a.id));
+    if (a.status === 'SHORTLISTED') entry.shortlistedCount += 1;
+    if (['SELECTED', 'OFFER', 'HIRED'].includes(a.status)) entry.hiresCount += 1;
+  });
+  Object.values(recruiterWorkloadMap).forEach(entry => {
+    entry.interviewsCount = interviews.filter(i => entry.appIds.has(String(i.applicationId))).length;
+  });
+  const recruiterWorkload = Object.values(recruiterWorkloadMap).map(entry => ({
+    name: entry.name,
+    jobsCount: entry.jobIds.size,
+    appsCount: entry.appsCount,
+    shortlistedCount: entry.shortlistedCount,
+    interviewsCount: entry.interviewsCount,
+    hiresCount: entry.hiresCount
+  }));
 
   return (
     <div className="space-y-6">

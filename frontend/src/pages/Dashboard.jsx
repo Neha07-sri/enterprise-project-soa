@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import api from '../services/api';
-import store from '../services/store';
 import { 
   Users, 
   Briefcase, 
@@ -75,31 +74,27 @@ const Dashboard = () => {
 
   const fetchDashboardData = async () => {
     try {
-      const [jobsRes, appsRes, candRes, intvRes, pipeRes, usersRes] = await Promise.allSettled([
+      const canReadUsers = role === 'ADMIN' || role === 'HR_MANAGER' || role === 'HR';
+      const [jobsRes, appsRes, candRes, intvRes, pipeRes, usersRes, notifRes] = await Promise.allSettled([
         api.get('/jobs'),
         api.get('/applications'),
         api.get('/candidates'),
         api.get('/interviews'),
-        api.get('/pipeline'),
-        api.get('/auth/users')
+        role !== 'INTERVIEWER' ? api.get('/pipeline') : Promise.resolve({ data: [] }),
+        canReadUsers ? api.get('/auth/users') : Promise.resolve({ data: [] }),
+        api.get('/notifications')
       ]);
 
-      const jData = jobsRes.status === 'fulfilled' ? (jobsRes.value.data || []) : store.getJobs();
-      const aData = appsRes.status === 'fulfilled' ? (appsRes.value.data || []) : store.getApplications();
-      const cData = candRes.status === 'fulfilled' ? (candRes.value.data || []) : store.getCandidates();
-      const iData = intvRes.status === 'fulfilled' ? (intvRes.value.data || []) : store.getInterviews();
-      const pData = pipeRes.status === 'fulfilled' ? (pipeRes.value.data || []) : store.getPipeline();
-      const uData = usersRes.status === 'fulfilled' ? (usersRes.value.data || []) : store.getUsers();
-
-      setJobs(jData);
-      setApplications(aData);
-      setCandidates(cData);
-      setInterviews(iData);
-      setPipeline(pData);
-      setUsersList(uData);
-      setActivities(store.getActivityLog());
+      const sortDesc = (arr) => [...arr].sort((a, b) => (b.id || 0) - (a.id || 0));
+      setJobs(jobsRes.status === 'fulfilled' && Array.isArray(jobsRes.value.data) ? sortDesc(jobsRes.value.data) : []);
+      setApplications(appsRes.status === 'fulfilled' && Array.isArray(appsRes.value.data) ? sortDesc(appsRes.value.data) : []);
+      setCandidates(candRes.status === 'fulfilled' && Array.isArray(candRes.value.data) ? sortDesc(candRes.value.data) : []);
+      setInterviews(intvRes.status === 'fulfilled' && Array.isArray(intvRes.value.data) ? sortDesc(intvRes.value.data) : []);
+      setPipeline(pipeRes.status === 'fulfilled' && Array.isArray(pipeRes.value.data) ? pipeRes.value.data : []);
+      setUsersList(usersRes.status === 'fulfilled' && Array.isArray(usersRes.value.data) ? usersRes.value.data : []);
+      setActivities(notifRes.status === 'fulfilled' && Array.isArray(notifRes.value.data) ? sortDesc(notifRes.value.data).slice(0, 6) : []);
     } catch (e) {
-      console.error('Dashboard data load error:', e);
+      toast.error('Failed to load live dashboard metrics.');
     } finally {
       setLoading(false);
     }
@@ -122,7 +117,10 @@ const Dashboard = () => {
   const screeningCount = getStageCount('SCREENING');
   const shortlistedCount = getStageCount('SHORTLISTED');
   const interviewCount = getStageCount('INTERVIEW');
-  const selectedCount = Math.max(getStageCount('SELECTED'), applications.filter(a => a.status === 'SELECTED' || a.status === 'HIRED').length);
+  const selectedCount = Math.max(
+    getStageCount('SELECTED') + getStageCount('OFFER') + getStageCount('HIRED'),
+    applications.filter(a => ['SELECTED', 'OFFER', 'HIRED'].includes(a.status)).length
+  );
   const rejectedCount = getStageCount('REJECTED');
   const onHoldCount = getStageCount('ON_HOLD');
 
@@ -164,7 +162,6 @@ const Dashboard = () => {
         weaknesses: 'None noted'
       });
 
-      store.logActivity(`Interviewer submitted scorecard for ${selectedEvalInterview.candidateName} (${recommendation})`, user?.name || 'Interviewer');
       toast.success(`Scorecard submitted successfully! (${recommendation} - Rating: ${avgScore}/5)`);
       setSelectedEvalInterview(null);
       fetchDashboardData();
@@ -172,6 +169,23 @@ const Dashboard = () => {
       toast.error(err.response?.data?.message || 'Failed to submit interview evaluation.');
     } finally {
       setSubmittingFeedback(false);
+    }
+  };
+
+  const handleHrDecision = async (app, newStatus) => {
+    try {
+      const payload = { status: newStatus };
+      if (newStatus === 'REJECTED') {
+        payload.rejectionReason = 'Not selected after HR panel review';
+      }
+      await api.patch(`/applications/${app.id}/status`, payload);
+      try {
+        await api.patch(`/candidates/${app.candidateId}/status`, { status: newStatus });
+      } catch (e) {}
+      toast.success(`Application APP-${app.id} (${app.candidateName}) updated to ${newStatus}`);
+      await fetchDashboardData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to apply HR decision.');
     }
   };
 
@@ -190,7 +204,7 @@ const Dashboard = () => {
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Pipeline velocity is high. {interviews.filter(i => i.status === 'SCHEDULED').length} interviews scheduled, {applications.filter(a => a.status === 'APPLIED').length} new applications waiting for review.
+            Pipeline velocity is live. {interviews.filter(i => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED').length} interviews scheduled, {applications.filter(a => a.status === 'APPLIED').length} new applications waiting for review.
           </p>
         </div>
 
@@ -262,7 +276,7 @@ const Dashboard = () => {
             <Calendar className="w-5 h-5" />
             <span className="text-[10px] text-amber-400 font-mono">TODAY</span>
           </div>
-          <div className="text-2xl font-bold text-slate-100 mt-3">{interviews.filter(i => i.status === 'SCHEDULED').length}</div>
+          <div className="text-2xl font-bold text-slate-100 mt-3">{interviews.filter(i => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED').length}</div>
           <div className="text-[11px] text-slate-400 font-medium">Interviews Active</div>
         </Link>
 
@@ -379,21 +393,33 @@ const Dashboard = () => {
             {interviews.length === 0 ? (
               <div className="text-center py-8 text-xs text-slate-500">No interviews scheduled today.</div>
             ) : (
-              interviews.slice(0, 4).map((intv) => (
-                <div key={intv.id} className="p-3 bg-slate-950/70 rounded-xl border border-slate-800/80 flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-bold text-slate-100">{intv.candidateName}</div>
-                    <div className="text-[11px] text-cyan-400 font-semibold">{intv.jobTitle} • {intv.interviewType || 'Technical'}</div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">Interviewer: {intv.interviewerName}</div>
-                  </div>
-                  <div className="text-right">
-                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 uppercase font-mono">
-                      {intv.status}
-                    </span>
-                    <div className="text-[10px] text-slate-400 font-mono mt-1">
-                      {intv.scheduledTime ? new Date(intv.scheduledTime).toLocaleDateString() : 'Active'}
+              interviews.slice(0, 5).map((intv) => (
+                <div key={intv.id} className="p-3 bg-slate-950/70 rounded-xl border border-slate-800/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-bold text-slate-100">{intv.candidateName}</div>
+                      <div className="text-[11px] text-cyan-400 font-semibold">{intv.jobTitle} • {intv.interviewType || 'Technical'}</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">Interviewer: {intv.interviewerName}</div>
+                    </div>
+                    <div className="text-right">
+                      <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border uppercase font-mono ${
+                        intv.status === 'COMPLETED' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
+                        intv.status === 'CANCELLED' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' :
+                        'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                      }`}>
+                        {intv.status}
+                      </span>
+                      <div className="text-[10px] text-slate-400 font-mono mt-1">
+                        {intv.scheduledTime ? new Date(intv.scheduledTime).toLocaleString() : 'Active'}
+                      </div>
                     </div>
                   </div>
+                  {intv.feedback && (
+                    <div className="text-[11px] text-emerald-300 bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/50">
+                      {intv.rating ? <strong className="mr-1.5">Rating: {intv.rating}/5 •</strong> : null}
+                      {intv.feedback}
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -483,10 +509,12 @@ const Dashboard = () => {
         <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
           <div className="flex justify-between items-center text-teal-400">
             <Clock className="w-5 h-5" />
-            <span className="text-[10px] text-teal-400 font-mono">AVG</span>
+            <span className="text-[10px] text-teal-400 font-mono">RATE</span>
           </div>
-          <div className="text-2xl font-bold text-slate-100 mt-3">14.2 d</div>
-          <div className="text-[11px] text-slate-400 font-medium">Average Time to Hire</div>
+          <div className="text-2xl font-bold text-slate-100 mt-3">
+            {applications.length > 0 ? `${Math.round((selectedCount / applications.length) * 100)}%` : '0%'}
+          </div>
+          <div className="text-[11px] text-slate-400 font-medium">Offer Conversion Rate</div>
         </div>
       </div>
 
@@ -528,35 +556,162 @@ const Dashboard = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
           <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
             <Users className="w-4 h-4 text-blue-400" />
-            <span>Recruiting Team Allocation</span>
+            <span>Recruiting & Panel Activity</span>
           </h3>
 
           <div className="space-y-3">
-            <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-2">
+            {Object.entries(
+              applications.reduce((acc, a) => {
+                const key = a.recruiterName || 'Unassigned Recruiter';
+                acc[key] = (acc[key] || 0) + 1;
+                return acc;
+              }, {})
+            ).slice(0, 3).map(([recName, count]) => (
+              <div key={recName} className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-2">
+                <div className="flex justify-between items-center text-xs">
+                  <span className="font-bold text-slate-200">{recName}</span>
+                  <span className="text-[10px] text-cyan-400 font-mono font-bold">{count} Apps</span>
+                </div>
+                <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
+                  <div
+                    className="bg-cyan-500 h-full rounded-full"
+                    style={{ width: `${applications.length > 0 ? Math.min(100, Math.round((count / applications.length) * 100)) : 0}%` }}
+                  ></div>
+                </div>
+              </div>
+            ))}
+            {applications.length === 0 && (
+              <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 text-xs text-slate-400">
+                No recruiter assignments recorded yet.
+              </div>
+            )}
+            <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-1.5">
               <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-200">Lead Recruiter</span>
-                <span className="text-[10px] text-cyan-400 font-mono font-bold">100% Assigned</span>
+                <span className="font-bold text-slate-200">Interview Evaluations</span>
+                <span className="text-[10px] text-amber-400 font-mono font-bold">{interviews.length} Total</span>
               </div>
               <div className="text-[11px] text-slate-400">
-                Managing {applications.length} active candidates across {jobs.length} requisitions.
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-cyan-500 h-full w-4/5 rounded-full"></div>
+                {interviews.filter(i => i.status === 'COMPLETED').length} completed scorecards,{' '}
+                {interviews.filter(i => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED').length} upcoming.
               </div>
             </div>
+          </div>
+        </div>
+      </div>
 
-            <div className="p-3 bg-slate-950/70 rounded-xl border border-slate-800 space-y-2">
-              <div className="flex justify-between items-center text-xs">
-                <span className="font-bold text-slate-200">Senior Tech Lead (Interviewer)</span>
-                <span className="text-[10px] text-amber-400 font-mono font-bold">{interviews.length} Sessions</span>
+      {/* HR Shortlisted / Evaluated Review Queue & Interview Feedback */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
+              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+              <span>Shortlisted & Final Approval Queue</span>
+            </h3>
+            <Link to="/applications" className="text-xs text-cyan-400 hover:underline">Open Workspace &rarr;</Link>
+          </div>
+          <div className="space-y-3">
+            {applications.filter(a => ['SHORTLISTED', 'INTERVIEW', 'SELECTED', 'OFFER'].includes(a.status)).length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500">
+                No shortlisted or evaluated candidates awaiting HR decision right now.
               </div>
-              <div className="text-[11px] text-slate-400">
-                Evaluation turnaround time: <strong>&lt; 24 hours</strong>.
-              </div>
-              <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
-                <div className="bg-amber-500 h-full w-3/5 rounded-full"></div>
-              </div>
-            </div>
+            ) : (
+              applications
+                .filter(a => ['SHORTLISTED', 'INTERVIEW', 'SELECTED', 'OFFER'].includes(a.status))
+                .slice(0, 6)
+                .map((app) => {
+                  const linkedIntv = interviews.find(i => String(i.applicationId) === String(app.id))
+                    || interviews.find(i => String(i.candidateId) === String(app.candidateId));
+                  return (
+                    <div key={app.id} className="p-3.5 bg-slate-950/80 rounded-xl border border-slate-800 space-y-2.5">
+                      <div className="flex justify-between items-start gap-2">
+                        <div>
+                          <div className="text-xs font-bold text-slate-100">
+                            {app.candidateName} <span className="font-mono text-cyan-400 ml-1">APP-{app.id}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-400">{app.jobTitle} • {app.department || 'Engineering'}</div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-indigo-950 text-indigo-300 border border-indigo-800">
+                          {app.status}
+                        </span>
+                      </div>
+                      {linkedIntv && (
+                        <div className="text-[11px] bg-slate-900 p-2 rounded-lg border border-slate-800 space-y-1">
+                          <div className="flex justify-between text-slate-300">
+                            <span>Evaluator: <strong>{linkedIntv.interviewerName}</strong> ({linkedIntv.status})</span>
+                            {linkedIntv.rating && <span className="text-amber-400 font-bold">★ {linkedIntv.rating}/5</span>}
+                          </div>
+                          {linkedIntv.feedback && <div className="text-emerald-300">{linkedIntv.feedback}</div>}
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        {app.status !== 'OFFER' && app.status !== 'HIRED' && (
+                          <button
+                            onClick={() => handleHrDecision(app, 'OFFER')}
+                            className="px-3 py-1 bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/40 rounded-lg text-[11px] font-bold"
+                          >
+                            Approve Offer
+                          </button>
+                        )}
+                        <button
+                          onClick={() => handleHrDecision(app, 'HIRED')}
+                          className="px-3 py-1 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 rounded-lg text-[11px] font-bold"
+                        >
+                          Mark Hired
+                        </button>
+                        <button
+                          onClick={() => handleHrDecision(app, 'REJECTED')}
+                          className="px-3 py-1 bg-rose-600/15 hover:bg-rose-600/25 text-rose-300 border border-rose-500/30 rounded-lg text-[11px] font-bold"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+            )}
+          </div>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
+              <Calendar className="w-4 h-4 text-amber-400" />
+              <span>Interview Schedules & Panel Feedback</span>
+            </h3>
+            <Link to="/interviews" className="text-xs text-cyan-400 hover:underline">All Interviews &rarr;</Link>
+          </div>
+          <div className="space-y-3">
+            {interviews.length === 0 ? (
+              <div className="text-center py-6 text-xs text-slate-500">No interview sessions recorded yet.</div>
+            ) : (
+              interviews.slice(0, 6).map((intv) => (
+                <div key={intv.id} className="p-3 bg-slate-950/80 rounded-xl border border-slate-800 space-y-1.5">
+                  <div className="flex justify-between items-center text-xs">
+                    <div>
+                      <span className="font-bold text-slate-100">{intv.candidateName}</span>
+                      <span className="text-slate-400 ml-1.5">• {intv.jobTitle}</span>
+                    </div>
+                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase font-mono border ${
+                      intv.status === 'COMPLETED' ? 'bg-emerald-950 text-emerald-400 border-emerald-800' :
+                      intv.status === 'CANCELLED' ? 'bg-rose-950 text-rose-400 border-rose-800' :
+                      'bg-amber-950 text-amber-400 border-amber-800'
+                    }`}>
+                      {intv.status}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400 flex justify-between">
+                    <span>Panelist: {intv.interviewerName}</span>
+                    <span className="font-mono">{intv.scheduledTime ? new Date(intv.scheduledTime).toLocaleString() : 'TBD'}</span>
+                  </div>
+                  {intv.feedback && (
+                    <div className="text-[11px] text-emerald-300 bg-emerald-950/30 p-2 rounded-lg border border-emerald-900/50">
+                      {intv.rating ? <strong className="mr-1.5">★ {intv.rating}/5 •</strong> : null}
+                      {intv.feedback}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>
@@ -567,13 +722,17 @@ const Dashboard = () => {
   // 3. INTERVIEWER DASHBOARD
   // -------------------------------------------------------------
   const renderInterviewerDashboard = () => {
-    const myInterviews = interviews.filter(i => 
-      i.interviewerName === user?.name || 
-      i.interviewerId === user?.id || 
-      role === 'INTERVIEWER'
+    const myInterviews = interviews.filter(i =>
+      (user?.id && String(i.interviewerId) === String(user.id)) ||
+      (user?.email && i.interviewerEmail && i.interviewerEmail.toLowerCase() === user.email.toLowerCase()) ||
+      (user?.name && i.interviewerName === user.name)
     );
-    const pendingEvaluations = myInterviews.filter(i => i.status === 'SCHEDULED');
+    const pendingEvaluations = myInterviews.filter(i => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED');
     const completedEvaluations = myInterviews.filter(i => i.status === 'COMPLETED');
+    const rated = completedEvaluations.filter(i => typeof i.rating === 'number' && i.rating > 0);
+    const avgRating = rated.length > 0
+      ? `${(rated.reduce((sum, i) => sum + i.rating, 0) / rated.length).toFixed(1)} / 5.0`
+      : '—';
 
     return (
       <div className="space-y-6">
@@ -620,8 +779,8 @@ const Dashboard = () => {
 
           <div className="p-4 rounded-xl bg-slate-900 border border-slate-800">
             <div className="text-xs font-semibold text-cyan-400">Avg. Scorecard Rating</div>
-            <div className="text-2xl font-bold text-cyan-400 mt-2">4.8 / 5.0</div>
-            <div className="text-[10px] text-slate-500 mt-1">Objective evaluation quality</div>
+            <div className="text-2xl font-bold text-cyan-400 mt-2">{avgRating}</div>
+            <div className="text-[10px] text-slate-500 mt-1">Across {rated.length} submitted reviews</div>
           </div>
         </div>
 
@@ -661,11 +820,12 @@ const Dashboard = () => {
                     <div className="text-xs text-slate-400 font-medium">
                       Requisition: <strong className="text-slate-200">{intv.jobTitle}</strong> • Round: <span className="text-cyan-300 font-semibold">{intv.interviewType || 'Technical'}</span>
                     </div>
-                    <div className="text-[11px] text-slate-500 font-mono">
-                      Scheduled: {intv.scheduledTime ? new Date(intv.scheduledTime).toLocaleString() : 'Today 2:00 PM'} • Duration: 60 mins
+                    <div className="text-[11px] text-slate-400 font-mono">
+                      Scheduled: {intv.scheduledTime ? new Date(intv.scheduledTime).toLocaleString() : 'TBD'} • Duration: {intv.durationMinutes || 45} mins
                     </div>
                     {intv.feedback && (
                       <div className="mt-2 text-[11px] text-emerald-300 bg-emerald-950/40 p-2 rounded-lg border border-emerald-800/60 leading-snug">
+                        {intv.rating ? <strong className="mr-1.5">Rating: {intv.rating}/5 •</strong> : null}
                         <strong>Recorded Feedback:</strong> {intv.feedback}
                       </div>
                     )}
@@ -740,7 +900,7 @@ const Dashboard = () => {
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
         <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
           <div className="text-[10px] text-slate-400 font-semibold">System Users</div>
-          <div className="text-xl font-bold text-purple-400 mt-1">{usersList.length || 5}</div>
+          <div className="text-xl font-bold text-purple-400 mt-1">{usersList.length}</div>
         </div>
         <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
           <div className="text-[10px] text-slate-400 font-semibold">Active Jobs</div>
@@ -765,6 +925,57 @@ const Dashboard = () => {
         <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
           <div className="text-[10px] text-slate-400 font-semibold">Rejections</div>
           <div className="text-xl font-bold text-rose-400 mt-1">{rejectedCount}</div>
+        </div>
+      </div>
+
+      {/* Role Breakdown & Live Activity */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
+            <Users className="w-4 h-4 text-purple-400" />
+            <span>User Directory Breakdown by Role</span>
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+            {['ADMIN', 'HR_MANAGER', 'RECRUITER', 'INTERVIEWER', 'CANDIDATE'].map((rName) => (
+              <div key={rName} className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+                <div className="text-[10px] text-slate-400 font-mono">{rName}</div>
+                <div className="text-lg font-bold text-slate-100 mt-1">
+                  {usersList.filter(u => u.role === rName || (rName === 'HR_MANAGER' && u.role === 'HR')).length}
+                </div>
+              </div>
+            ))}
+            <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800">
+              <div className="text-[10px] text-slate-400 font-mono">ACTIVE ACCOUNTS</div>
+              <div className="text-lg font-bold text-emerald-400 mt-1">
+                {usersList.filter(u => u.active !== false).length}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
+              <Activity className="w-4 h-4 text-cyan-400" />
+              <span>Recent System Events</span>
+            </h3>
+            <Link to="/audit" className="text-xs text-cyan-400 hover:underline">Audit Trail &rarr;</Link>
+          </div>
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {activities.length === 0 ? (
+              <div className="text-xs text-slate-500 py-4 text-center">No recent events recorded yet.</div>
+            ) : (
+              activities.map((act) => (
+                <div key={act.id} className="p-2.5 bg-slate-950/70 rounded-xl border border-slate-800 text-xs flex justify-between items-center">
+                  <div className="truncate pr-2">
+                    <span className="font-semibold text-slate-200">{act.title || act.action || 'Event'}</span>
+                    <span className="text-slate-400 ml-1.5 text-[11px]">{act.message || ''}</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500 font-mono shrink-0">{act.type || 'LIVE'}</span>
+                </div>
+              ))
+            )}
+          </div>
         </div>
       </div>
 

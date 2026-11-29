@@ -11,9 +11,25 @@ spring:
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
+  mail:
+    host: localhost
+    port: 2525
+    username: ""
+    password: ""
+
+app:
+  mail:
+    from: ""
 
 eureka:
   client:
     enabled: false
     register-with-eureka: false
     fetch-registry: false
+
+jwt:
+  secret: testOnlyJwtSigningSecretKeyForUnitAndGatewayTests2026Minimum256BitsLong!
+
+internal:
+  service:
+    key: testOnlyInternalServiceKeyForMicroservices2026Minimum32Chars!

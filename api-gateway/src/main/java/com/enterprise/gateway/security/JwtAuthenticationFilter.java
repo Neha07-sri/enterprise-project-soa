@@ -60,14 +60,29 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
 
         String username = jwtUtil.extractUsername(token);
         String role = jwtUtil.extractRole(token);
+        String userId = jwtUtil.extractUserId(token);
 
         if (!isAuthorized(path, request.getMethod().name(), role)) {
             return onError(exchange, "Access Denied: Role " + role + " is not authorized for this resource", HttpStatus.FORBIDDEN);
         }
 
+        // Strip any client-supplied identity headers before attaching JWT-verified identity
         ServerHttpRequest modifiedRequest = request.mutate()
-                .header("X-User-Email", username)
-                .header("X-User-Roles", role)
+                .headers(headers -> {
+                    headers.remove("X-User-Email");
+                    headers.remove("X-User-Roles");
+                    headers.remove("X-User-Id");
+                    headers.remove("X-Internal-Service-Key");
+                    if (username != null) {
+                        headers.set("X-User-Email", username);
+                    }
+                    if (role != null) {
+                        headers.set("X-User-Roles", role);
+                    }
+                    if (userId != null) {
+                        headers.set("X-User-Id", userId);
+                    }
+                })
                 .build();
 
         return chain.filter(exchange.mutate().request(modifiedRequest).build());
@@ -77,70 +92,90 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
         if (role == null || role.isBlank()) return false;
         String r = role.toUpperCase().startsWith("ROLE_") ? role.substring(5).toUpperCase() : role.toUpperCase();
 
-        // ADMIN has access to all endpoints
+        // ADMIN has full access to all endpoints
         if ("ADMIN".equals(r)) {
             return true;
         }
 
-        // HR / HR_MANAGER has access to all recruitment, candidate, job, application, pipeline, interview, notification, and user management
+        // HR / HR_MANAGER: full recruitment access, read-only user lookup (cannot mutate users/roles)
         if ("HR".equals(r) || "HR_MANAGER".equals(r)) {
-            return true;
-        }
-
-        // RECRUITER
-        if ("RECRUITER".equals(r)) {
             if (path.startsWith("/api/auth/users")) {
-                return false;
+                return "GET".equalsIgnoreCase(method);
             }
             return true;
         }
 
-        // INTERVIEWER
+        // RECRUITER: full recruitment access, read-only interviewer/recruiter lookup only
+        if ("RECRUITER".equals(r)) {
+            if (path.startsWith("/api/auth/users")) {
+                return "GET".equalsIgnoreCase(method)
+                        && (path.equals("/api/auth/users/interviewers") || path.equals("/api/auth/users/recruiters"));
+            }
+            return true;
+        }
+
+        // INTERVIEWER: read-only recruitment context + assigned interview list & feedback submission only
         if ("INTERVIEWER".equals(r)) {
             if (path.startsWith("/api/auth/users")) {
                 return false;
             }
-            if (("DELETE".equalsIgnoreCase(method) || "POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method)) && path.startsWith("/api/jobs")) {
-                return false;
+            if (path.startsWith("/api/jobs") || path.startsWith("/api/candidates")
+                    || path.startsWith("/api/applications") || path.startsWith("/api/pipeline")) {
+                return "GET".equalsIgnoreCase(method);
             }
-            if ("DELETE".equalsIgnoreCase(method) && (path.startsWith("/api/candidates") || path.startsWith("/api/applications") || path.startsWith("/api/pipeline"))) {
-                return false;
+            if (path.startsWith("/api/interviews")) {
+                if ("GET".equalsIgnoreCase(method)) {
+                    return true;
+                }
+                return "PUT".equalsIgnoreCase(method) && path.matches("^/api/interviews/\\d+/feedback$");
             }
-            return true;
+            if (path.startsWith("/api/notifications")) {
+                return "GET".equalsIgnoreCase(method)
+                        || ("PUT".equalsIgnoreCase(method) && path.matches("^/api/notifications/\\d+/read$"));
+            }
+            return false;
         }
 
-        // CANDIDATE
+        // CANDIDATE: self-service job browse, own profile, own applications, own interviews, own notifications
         if ("CANDIDATE".equals(r)) {
-            if (path.matches("^/api/pipeline/\\d+/move.*") || path.startsWith("/api/pipeline/kanban") || path.startsWith("/api/pipeline/history")
-                    || (path.equals("/api/pipeline") && "GET".equalsIgnoreCase(method))
-                    || (path.startsWith("/api/pipeline") && ("PUT".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method)))) {
+            if (path.startsWith("/api/auth/users") || path.startsWith("/api/pipeline")) {
                 return false;
             }
-            if (path.startsWith("/api/applications") && (path.contains("/status") || path.contains("/assign"))) {
+            if (path.startsWith("/api/jobs")) {
+                return "GET".equalsIgnoreCase(method);
+            }
+            if (path.startsWith("/api/candidates")) {
+                if ("GET".equalsIgnoreCase(method)) {
+                    return !path.equals("/api/candidates") && !path.equals("/api/candidates/");
+                }
+                if ("POST".equalsIgnoreCase(method)) {
+                    return path.equals("/api/candidates") || path.equals("/api/candidates/");
+                }
+                if ("PUT".equalsIgnoreCase(method)) {
+                    return path.matches("^/api/candidates/\\d+$");
+                }
                 return false;
             }
-            if (path.equals("/api/applications") && "GET".equalsIgnoreCase(method)) {
+            if (path.startsWith("/api/applications")) {
+                if ("POST".equalsIgnoreCase(method)) {
+                    return path.equals("/api/applications") || path.equals("/api/applications/");
+                }
+                if ("GET".equalsIgnoreCase(method)) {
+                    return path.matches("^/api/applications/\\d+$")
+                            || path.matches("^/api/applications/candidate/\\d+$");
+                }
                 return false;
             }
-            if (path.startsWith("/api/applications") && "DELETE".equalsIgnoreCase(method)) {
-                return false;
+            if (path.startsWith("/api/interviews")) {
+                return "GET".equalsIgnoreCase(method);
             }
-            if (path.startsWith("/api/jobs") && !"GET".equalsIgnoreCase(method)) {
-                return false;
+            if (path.startsWith("/api/notifications")) {
+                if ("GET".equalsIgnoreCase(method)) {
+                    return true;
+                }
+                return "PUT".equalsIgnoreCase(method) && path.matches("^/api/notifications/\\d+/read$");
             }
-            if (path.startsWith("/api/candidates") && "DELETE".equalsIgnoreCase(method)) {
-                return false;
-            }
-            if (path.startsWith("/api/interviews") && ("POST".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method) || path.contains("/feedback"))) {
-                return false;
-            }
-            if (path.startsWith("/api/notifications") && ("POST".equalsIgnoreCase(method) || "DELETE".equalsIgnoreCase(method))) {
-                return false;
-            }
-            if (path.startsWith("/api/auth/users")) {
-                return false;
-            }
-            return true;
+            return false;
         }
 
         return false;

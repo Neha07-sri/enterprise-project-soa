@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import api from '../services/api';
-import store from '../services/store';
 import { UserCircle, Mail, Phone, MapPin, Briefcase, Award, Save, Key, CheckCircle, FileText, Globe } from 'lucide-react';
 
 const Profile = () => {
@@ -79,9 +78,6 @@ const Profile = () => {
 
       const res = await api.put(`/candidates/${candidateProfile.id}`, updateData);
       setCandidateProfile(res.data);
-      store.updateCandidate(candidateProfile.id, res.data);
-      store.logActivity(`Updated Candidate Profile for ${user.name}`, user.name);
-      store.logAudit(user.name, 'CANDIDATE', 'UPDATE', 'CANDIDATE', `CAND-${candidateProfile.id}`, 'Updated Candidate Service Profile');
 
       setSuccessMsg('Candidate Profile successfully saved and synced with Candidate Service!');
       toast.success('Candidate profile successfully saved and synced with Candidate Service!');

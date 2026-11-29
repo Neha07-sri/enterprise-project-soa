@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import store from '../services/store';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { Calendar, Plus, Video, Star, MessageSquare, Filter, Search, Clock, CheckCircle2, XCircle, User, Award, ShieldAlert } from 'lucide-react';
+import { Calendar, Plus, Video, Star, MessageSquare, Search, Clock, User } from 'lucide-react';
 
 const Interviews = () => {
   const { user } = useAuth();
@@ -19,6 +18,13 @@ const Interviews = () => {
   const [loading, setLoading] = useState(true);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [evaluationInterview, setEvaluationInterview] = useState(null);
+  const [rescheduleTarget, setRescheduleTarget] = useState(null);
+  const [rescheduleForm, setRescheduleForm] = useState({
+    date: new Date().toISOString().split('T')[0],
+    time: '02:00 PM',
+    meetingLink: '',
+    reason: ''
+  });
 
   // Schedule Form State
   const [scheduleData, setScheduleData] = useState({
@@ -28,6 +34,7 @@ const Interviews = () => {
     round: 'Technical Round',
     date: new Date().toISOString().split('T')[0],
     time: '11:00 AM',
+    durationMinutes: 60,
     mode: 'Online',
     meetingLink: 'https://meet.company.com/interview-room',
     location: 'Google Meet',
@@ -52,20 +59,22 @@ const Interviews = () => {
   const fetchInterviewsData = async () => {
     setLoading(true);
     try {
-      const [intRes, candRes, jobRes, userRes, appRes] = await Promise.all([
+      const canFetchStaffLists = role !== 'INTERVIEWER' && role !== 'CANDIDATE';
+      const [intRes, candRes, jobRes, userRes, appRes] = await Promise.allSettled([
         api.get('/interviews'),
         api.get('/candidates'),
         api.get('/jobs'),
-        api.get('/auth/users'),
+        canFetchStaffLists ? api.get('/auth/users/interviewers') : Promise.resolve({ data: [] }),
         api.get('/applications')
       ]);
-      setInterviews(intRes.data || []);
-      setCandidates(candRes.data || []);
-      setJobs(jobRes.data || []);
-      setUsers(userRes.data || []);
-      setApplications(appRes.data || []);
+      const intList = intRes.status === 'fulfilled' && Array.isArray(intRes.value.data) ? intRes.value.data : [];
+      intList.sort((a, b) => (b.id || 0) - (a.id || 0));
+      setInterviews(intList);
+      setCandidates(candRes.status === 'fulfilled' && Array.isArray(candRes.value.data) ? candRes.value.data : []);
+      setJobs(jobRes.status === 'fulfilled' && Array.isArray(jobRes.value.data) ? jobRes.value.data : []);
+      setUsers(userRes.status === 'fulfilled' && Array.isArray(userRes.value.data) ? userRes.value.data : []);
+      setApplications(appRes.status === 'fulfilled' && Array.isArray(appRes.value.data) ? appRes.value.data : []);
     } catch (err) {
-      console.error('Failed to load interviews data:', err);
       toast.error('Failed to load interviews data from backend.');
     } finally {
       setLoading(false);
@@ -80,6 +89,25 @@ const Interviews = () => {
     setScheduleData({ ...scheduleData, [e.target.name]: e.target.value });
   };
 
+  const toIsoTime = (timeInput) => {
+    if (!timeInput) return '10:00:00';
+    const trimmed = timeInput.trim().toUpperCase();
+    const match12 = trimmed.match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/);
+    if (match12) {
+      let hours = parseInt(match12[1], 10);
+      const mins = match12[2];
+      const period = match12[3];
+      if (period === 'PM' && hours < 12) hours += 12;
+      if (period === 'AM' && hours === 12) hours = 0;
+      return `${String(hours).padStart(2, '0')}:${mins}:00`;
+    }
+    const match24 = trimmed.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (match24) {
+      return `${String(parseInt(match24[1], 10)).padStart(2, '0')}:${match24[2]}:${match24[3] || '00'}`;
+    }
+    return '10:00:00';
+  };
+
   const handleScheduleSubmit = async (e) => {
     e.preventDefault();
     if (!scheduleData.candidateId || !scheduleData.jobId) {
@@ -90,53 +118,37 @@ const Interviews = () => {
     const cand = candidates.find(c => String(c.id) === String(scheduleData.candidateId));
     const job = jobs.find(j => String(j.id) === String(scheduleData.jobId));
     const selectedInterviewer = users.find(u => String(u.id) === String(scheduleData.interviewerId));
-    const matchingApp = applications.find(a => String(a.candidateId) === String(scheduleData.candidateId));
+    const matchingApp =
+      applications.find(a => String(a.candidateId) === String(scheduleData.candidateId) && String(a.jobId) === String(scheduleData.jobId)) ||
+      applications.find(a => String(a.candidateId) === String(scheduleData.candidateId));
 
     try {
-      // 1. Post to Interview Service
-      const intvRes = await api.post('/interviews', {
+      await api.post('/interviews', {
         applicationId: matchingApp ? matchingApp.id : 1,
         candidateId: Number(scheduleData.candidateId),
         candidateName: cand ? cand.fullName : 'Candidate',
+        candidateEmail: cand ? cand.email : undefined,
         jobId: Number(scheduleData.jobId),
         jobTitle: job ? job.title : 'Job Requisition',
         interviewerId: Number(scheduleData.interviewerId || 4),
         interviewerName: selectedInterviewer ? selectedInterviewer.name : 'Senior Tech Lead',
-        scheduledTime: `${scheduleData.date}T10:00:00`,
-        durationMinutes: 60,
-        interviewType: scheduleData.round,
+        interviewerEmail: selectedInterviewer ? selectedInterviewer.email : undefined,
+        scheduledTime: `${scheduleData.date}T${toIsoTime(scheduleData.time)}`,
+        durationMinutes: Number(scheduleData.durationMinutes) || 60,
+        interviewType: scheduleData.mode === 'Offline' ? `${scheduleData.round} (In-Office)` : scheduleData.round,
         meetingLink: scheduleData.meetingLink || 'https://meet.company.com/interview-room',
+        notes: `[${scheduleData.mode}] ${scheduleData.notes || ''}`.trim(),
         status: 'SCHEDULED'
       });
-
-      // 2. Update Application & Pipeline status to INTERVIEW in backend
-      if (matchingApp) {
-        try {
-          await api.patch(`/applications/${matchingApp.id}/status`, { status: 'INTERVIEW' });
-          const pipeRes = await api.get(`/pipeline/application/${matchingApp.id}`);
-          if (pipeRes.data) {
-            await api.post(`/pipeline/${pipeRes.data.id}/move`, {
-              toStage: 'INTERVIEW',
-              forceMove: true,
-              movedByName: 'Recruiter',
-              comments: `Scheduled ${scheduleData.round} interview with ${selectedInterviewer ? selectedInterviewer.name : 'Interviewer'}`
-            });
-          }
-        } catch (syncErr) {}
-      }
 
       try {
         await api.patch(`/candidates/${scheduleData.candidateId}/status`, { status: 'INTERVIEW' });
       } catch (candErr) {}
 
-      store.logActivity(`Scheduled ${scheduleData.round} for ${cand ? cand.fullName : 'Candidate'} with ${selectedInterviewer ? selectedInterviewer.name : 'Interviewer'}`, 'Recruiter');
-      store.logAudit('Recruiter', 'RECRUITER', 'CREATE', 'INTERVIEW', `INT-${intvRes.data.id}`, `Scheduled interview for ${cand ? cand.fullName : 'Candidate'}`);
-
       toast.success(`Interview successfully scheduled with ${cand ? cand.fullName : 'Candidate'}!`);
       setShowScheduleModal(false);
       fetchInterviewsData();
     } catch (err) {
-      console.error('Interview schedule error:', err);
       toast.error(err.response?.data?.message || 'Failed to schedule interview.');
     }
   };
@@ -172,15 +184,52 @@ const Interviews = () => {
         status: 'COMPLETED'
       });
 
-      store.logActivity(`${user?.name || 'Interviewer'} submitted interview feedback for ${evaluationInterview.candidateName} (Rating: ${overall}/5 - ${evalData.recommendation})`, user?.name || 'Interviewer');
-      store.logAudit(user?.name || 'Interviewer', 'INTERVIEWER', 'SUBMIT_FEEDBACK', 'INTERVIEW', `INT-${evaluationInterview.id}`, `Submitted feedback for ${evaluationInterview.candidateName}`);
-
       toast.success(`Scorecard evaluation successfully submitted for ${evaluationInterview.candidateName}!`);
       setEvaluationInterview(null);
       fetchInterviewsData();
     } catch (err) {
-      console.error('Failed to submit evaluation feedback:', err);
-      toast.error('Failed to submit evaluation feedback.');
+      toast.error(err.response?.data?.message || 'Failed to submit evaluation feedback.');
+    }
+  };
+
+  const openRescheduleModal = (item) => {
+    const dt = item.scheduledTime ? new Date(item.scheduledTime) : new Date();
+    const datePart = !isNaN(dt.getTime()) ? dt.toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+    setRescheduleTarget(item);
+    setRescheduleForm({
+      date: datePart,
+      time: '03:00 PM',
+      meetingLink: item.meetingLink || '',
+      reason: ''
+    });
+  };
+
+  const handleRescheduleSubmit = async (e) => {
+    e.preventDefault();
+    if (!rescheduleTarget) return;
+    try {
+      await api.put(`/interviews/${rescheduleTarget.id}/reschedule`, {
+        scheduledTime: `${rescheduleForm.date}T${toIsoTime(rescheduleForm.time)}`,
+        meetingLink: rescheduleForm.meetingLink || rescheduleTarget.meetingLink,
+        reason: rescheduleForm.reason || 'Schedule updated by recruitment team'
+      });
+      toast.success(`Interview INT-${rescheduleTarget.id} rescheduled and candidate notified.`);
+      setRescheduleTarget(null);
+      fetchInterviewsData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to reschedule interview (time conflict or invalid state).');
+    }
+  };
+
+  const handleCancelInterview = async (item) => {
+    try {
+      await api.put(`/interviews/${item.id}/cancel`, {
+        reason: 'Cancelled by recruitment coordinator'
+      });
+      toast.info(`Interview for ${item.candidateName} cancelled and candidate notified.`);
+      fetchInterviewsData();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to cancel interview.');
     }
   };
 
@@ -191,12 +240,17 @@ const Interviews = () => {
       const matchesCandidate = i.candidateName === currentName || i.candidateEmail === currentEmail;
       if (!matchesCandidate) return false;
     } else if (role === 'INTERVIEWER') {
-      const currentName = user?.name || 'Senior Tech Lead';
-      const matchesInterviewer = i.interviewerName === currentName || i.interviewerId === user?.id || true;
+      const currentEmail = user?.email ? user.email.toLowerCase() : '';
+      const currentName = user?.name || '';
+      const matchesInterviewer =
+        (user?.id && String(i.interviewerId) === String(user.id)) ||
+        (currentEmail && i.interviewerEmail && i.interviewerEmail.toLowerCase() === currentEmail) ||
+        (currentName && i.interviewerName === currentName);
       if (!matchesInterviewer) return false;
     }
 
     if (activeTab === 'SCHEDULED' && i.status !== 'SCHEDULED') return false;
+    if (activeTab === 'RESCHEDULED' && i.status !== 'RESCHEDULED') return false;
     if (activeTab === 'COMPLETED' && i.status !== 'COMPLETED') return false;
     if (activeTab === 'CANCELLED' && i.status !== 'CANCELLED') return false;
 
@@ -248,8 +302,8 @@ const Interviews = () => {
       {/* Filter and View Control Bar */}
       <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col md:flex-row justify-between items-center gap-4">
         {/* Status Tabs */}
-        <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-xl border border-slate-800 w-full md:w-auto">
-          {['ALL', 'SCHEDULED', 'COMPLETED', 'CANCELLED'].map((tab) => (
+        <div className="flex items-center space-x-1 bg-slate-950 p-1 rounded-xl border border-slate-800 w-full md:w-auto overflow-x-auto">
+          {['ALL', 'SCHEDULED', 'RESCHEDULED', 'COMPLETED', 'CANCELLED'].map((tab) => (
             <button
               key={tab}
               onClick={() => setActiveTab(tab)}
@@ -327,7 +381,10 @@ const Interviews = () => {
 
                     <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${
                       item.status === 'COMPLETED' ? 'bg-emerald-950/60 text-emerald-400 border-emerald-700' :
-                      item.status === 'SCHEDULED' ? 'bg-amber-950/60 text-amber-400 border-amber-700 animate-pulse' : 'bg-slate-800 text-slate-400 border-slate-700'
+                      item.status === 'RESCHEDULED' ? 'bg-cyan-950/60 text-cyan-400 border-cyan-700' :
+                      item.status === 'SCHEDULED' ? 'bg-amber-950/60 text-amber-400 border-amber-700 animate-pulse' :
+                      item.status === 'CANCELLED' ? 'bg-rose-950/60 text-rose-400 border-rose-700' :
+                      'bg-slate-800 text-slate-400 border-slate-700'
                     }`}>
                       {item.status}
                     </span>
@@ -394,15 +451,37 @@ const Interviews = () => {
                   )}
                 </div>
 
-                {/* Scorecard Action Button */}
-                {item.status === 'SCHEDULED' && role !== 'CANDIDATE' && (
-                  <button
-                    onClick={() => setEvaluationInterview(item)}
-                    className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-md flex items-center justify-center space-x-2"
-                  >
-                    <MessageSquare className="w-4 h-4" />
-                    <span>Open Competency Scorecard & Submit Evaluation</span>
-                  </button>
+                {/* Action Buttons */}
+                {(item.status === 'SCHEDULED' || item.status === 'RESCHEDULED') && role !== 'CANDIDATE' && (
+                  <div className="space-y-2">
+                    {(role === 'INTERVIEWER' || role === 'HR_MANAGER' || role === 'HR' || role === 'ADMIN') && (
+                      <button
+                        onClick={() => setEvaluationInterview(item)}
+                        className="w-full py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-md flex items-center justify-center space-x-2"
+                      >
+                        <MessageSquare className="w-4 h-4" />
+                        <span>Open Competency Scorecard & Submit Evaluation</span>
+                      </button>
+                    )}
+                    {role !== 'INTERVIEWER' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => openRescheduleModal(item)}
+                          className="py-2 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition-colors"
+                        >
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          <span>Reschedule</span>
+                        </button>
+                        <button
+                          onClick={() => handleCancelInterview(item)}
+                          className="py-2 bg-slate-800 hover:bg-rose-950/60 text-rose-400 border border-slate-700 hover:border-rose-800 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition-colors"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Cancel</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             );
@@ -485,7 +564,7 @@ const Interviews = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block font-medium text-slate-300 mb-1">Date</label>
                   <input
@@ -499,6 +578,18 @@ const Interviews = () => {
                     type="text" required name="time" value={scheduleData.time} onChange={handleScheduleChange}
                     placeholder="11:00 AM" className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100"
                   />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-300 mb-1">Duration</label>
+                  <select
+                    name="durationMinutes" value={scheduleData.durationMinutes} onChange={handleScheduleChange}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100"
+                  >
+                    <option value={30}>30 mins</option>
+                    <option value={45}>45 mins</option>
+                    <option value={60}>60 mins</option>
+                    <option value={90}>90 mins</option>
+                  </select>
                 </div>
               </div>
 
@@ -522,6 +613,77 @@ const Interviews = () => {
                   className="px-5 py-2 bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-bold rounded-xl text-xs hover:from-amber-400 hover:to-amber-500 shadow-md"
                 >
                   Confirm & Schedule (Syncs INTERVIEW Stage)
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Reschedule Interview */}
+      {rescheduleTarget && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2 pb-3 border-b border-slate-800">
+              <CalendarClock className="w-4 h-4 text-cyan-400" />
+              <span>Reschedule Interview — {rescheduleTarget.candidateName}</span>
+            </h3>
+            <form onSubmit={handleRescheduleSubmit} className="mt-4 space-y-3.5 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-medium text-slate-300 mb-1">New Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={rescheduleForm.date}
+                    onChange={(e) => setRescheduleForm({ ...rescheduleForm, date: e.target.value })}
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block font-medium text-slate-300 mb-1">New Time *</label>
+                  <input
+                    type="text"
+                    required
+                    value={rescheduleForm.time}
+                    onChange={(e) => setRescheduleForm({ ...rescheduleForm, time: e.target.value })}
+                    placeholder="03:00 PM"
+                    className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">Meeting Link</label>
+                <input
+                  type="text"
+                  value={rescheduleForm.meetingLink}
+                  onChange={(e) => setRescheduleForm({ ...rescheduleForm, meetingLink: e.target.value })}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100"
+                />
+              </div>
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">Reason for Rescheduling</label>
+                <textarea
+                  rows="2"
+                  value={rescheduleForm.reason}
+                  onChange={(e) => setRescheduleForm({ ...rescheduleForm, reason: e.target.value })}
+                  placeholder="Panel availability updated..."
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100"
+                />
+              </div>
+              <div className="flex justify-end space-x-3 pt-4 border-t border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setRescheduleTarget(null)}
+                  className="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl font-medium hover:bg-slate-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold rounded-xl shadow-md"
+                >
+                  Save & Notify Candidate
                 </button>
               </div>
             </form>

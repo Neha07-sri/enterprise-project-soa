@@ -9,5 +9,6 @@ import java.util.List;
 @Repository
 public interface PipelineHistoryRepository extends JpaRepository<PipelineHistory, Long> {
     List<PipelineHistory> findByPipelineIdOrderByTimestampDesc(Long pipelineId);
+    List<PipelineHistory> findAllByOrderByTimestampDesc();
     void deleteByPipelineId(Long pipelineId);
 }

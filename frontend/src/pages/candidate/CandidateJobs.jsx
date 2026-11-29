@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
-import store from '../../services/store';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { 
@@ -49,15 +48,15 @@ const CandidateJobs = () => {
       const profile = await getOrCreateCandidateProfile(user);
       const [jobsRes, appsRes] = await Promise.all([
         api.get('/jobs'),
-        profile && profile.id ? api.get(`/applications/candidate/${profile.id}`).catch(() => api.get('/applications')) : api.get('/applications')
+        profile && profile.id ? api.get(`/applications/candidate/${profile.id}`) : Promise.resolve({ data: [] })
       ]);
 
-      setJobs(jobsRes.data || []);
-      setApplications(appsRes.data || []);
+      setJobs(Array.isArray(jobsRes.data) ? jobsRes.data : []);
+      setApplications(Array.isArray(appsRes.data) ? appsRes.data : []);
     } catch (err) {
-      console.error('Failed to load candidate jobs:', err);
-      setJobs(store.getJobs());
-      setApplications(store.getApplications());
+      toast.error('Failed to load jobs and applications from backend.');
+      setJobs([]);
+      setApplications([]);
     } finally {
       setLoading(false);
     }
@@ -113,28 +112,9 @@ const CandidateJobs = () => {
         recruiterName: 'Lead Recruiter'
       };
 
-      // 3. Send POST /api/applications via API Gateway
+      // 3. Send POST /api/applications via API Gateway (backend initializes pipeline automatically)
       const response = await api.post('/applications', appPayload);
       const returnedApp = response.data;
-
-      // 4. Initialize Pipeline Service at stage APPLIED
-      try {
-        await api.post('/pipeline', {
-          applicationId: returnedApp.id,
-          candidateId: realCandidateId,
-          candidateName: returnedApp.candidateName || user.name,
-          candidateEmail: user.email,
-          skills: candProfile?.skills || 'Java, React, SQL',
-          experienceYears: candProfile?.experienceYears || 4,
-          jobId: Number(applyingJob.id),
-          jobTitle: applyingJob.title,
-          currentStage: 'APPLIED',
-          assignedRecruiterName: 'Lead Recruiter'
-        });
-      } catch (pipeErr) {}
-
-      store.addApplication(returnedApp);
-      store.logActivity(`Candidate ${user.name} applied for ${applyingJob.title} (Status: APPLIED)`, user.name);
 
       toast.success(`Application submitted! Application ID: APP-${returnedApp.id}`);
       setApplyingJob(null);

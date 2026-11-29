@@ -1,0 +1,12 @@
+project_name         = "talentflow"
+environment          = "prod"
+aws_region           = "ap-south-1"
+db_instance_class    = "db.t3.micro"
+db_allocated_storage = 20
+db_username          = "talentadmin"
+image_tag            = "1.0.0"
+service_cpu          = 512
+service_memory       = 1024
+cors_allowed_origins = "https://your-domain.example.com"
+smtp_host            = "smtp.gmail.com"
+smtp_port            = 587

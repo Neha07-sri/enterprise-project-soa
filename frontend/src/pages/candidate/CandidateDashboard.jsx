@@ -1,23 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../services/api';
-import store from '../../services/store';
-import { 
-  Briefcase, 
-  FileCheck2, 
-  Calendar, 
-  CheckCircle2, 
-  Clock, 
-  GitMerge, 
-  ArrowRight, 
-  UserCircle, 
-  Sparkles, 
-  Video, 
-  ExternalLink,
-  ArrowUpRight,
-  TrendingUp,
-  MapPin,
-  Building
+import {
+  Briefcase,
+  FileCheck2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  GitMerge,
+  ArrowRight,
+  Video,
+  Bell
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -26,6 +19,7 @@ const CandidateDashboard = () => {
   const [jobs, setJobs] = useState([]);
   const [applications, setApplications] = useState([]);
   const [interviews, setInterviews] = useState([]);
+  const [notifications, setNotifications] = useState([]);
   const [candProfile, setCandProfile] = useState(null);
   const [loading, setLoading] = useState(true);
 
@@ -35,31 +29,23 @@ const CandidateDashboard = () => {
       const profile = await getOrCreateCandidateProfile(user);
       setCandProfile(profile);
 
-      const [jobsRes, appsRes, intvsRes] = await Promise.all([
+      const [jobsRes, appsRes, intvsRes, notifRes] = await Promise.allSettled([
         api.get('/jobs'),
-        profile && profile.id ? api.get(`/applications/candidate/${profile.id}`).catch(() => api.get('/applications')) : api.get('/applications'),
-        api.get('/interviews')
+        profile && profile.id ? api.get(`/applications/candidate/${profile.id}`) : Promise.resolve({ data: [] }),
+        api.get('/interviews'),
+        api.get('/notifications')
       ]);
 
-      setJobs(jobsRes.data || []);
-      
-      const allApps = appsRes.data || [];
-      const myApps = allApps.filter(a => 
-        (profile && String(a.candidateId) === String(profile.id)) || 
-        a.candidateEmail === user?.email || 
-        a.candidateName === user?.name
-      );
-      setApplications(myApps);
-
-      const allIntvs = intvsRes.data || [];
-      const myIntvs = allIntvs.filter(i => 
-        (profile && String(i.candidateId) === String(profile.id)) ||
-        i.candidateName === user?.name ||
-        i.candidateEmail === user?.email
-      );
-      setInterviews(myIntvs);
+      const sortDesc = (arr) => [...arr].sort((a, b) => (b.id || 0) - (a.id || 0));
+      setJobs(jobsRes.status === 'fulfilled' && Array.isArray(jobsRes.value.data) ? sortDesc(jobsRes.value.data) : []);
+      setApplications(appsRes.status === 'fulfilled' && Array.isArray(appsRes.value.data) ? sortDesc(appsRes.value.data) : []);
+      setInterviews(intvsRes.status === 'fulfilled' && Array.isArray(intvsRes.value.data) ? sortDesc(intvsRes.value.data) : []);
+      setNotifications(notifRes.status === 'fulfilled' && Array.isArray(notifRes.value.data) ? sortDesc(notifRes.value.data) : []);
     } catch (err) {
-      console.error('Error loading candidate dashboard:', err);
+      setJobs([]);
+      setApplications([]);
+      setInterviews([]);
+      setNotifications([]);
     } finally {
       setLoading(false);
     }
@@ -72,8 +58,8 @@ const CandidateDashboard = () => {
   const openJobsCount = jobs.filter(j => j.status === 'OPEN').length;
   const inReviewCount = applications.filter(a => a.status === 'SCREENING').length;
   const shortlistedCount = applications.filter(a => a.status === 'SHORTLISTED').length;
-  const scheduledIntvsCount = interviews.filter(i => i.status === 'SCHEDULED').length;
-  const selectedCount = applications.filter(a => a.status === 'SELECTED' || a.status === 'HIRED').length;
+  const scheduledIntvsCount = interviews.filter(i => i.status === 'SCHEDULED' || i.status === 'RESCHEDULED').length;
+  const selectedCount = applications.filter(a => ['SELECTED', 'OFFER', 'HIRED'].includes(a.status)).length;
 
   const kpiCards = [
     { title: 'Available Jobs', value: openJobsCount, icon: Briefcase, color: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20', link: '/candidate/jobs' },
@@ -231,12 +217,20 @@ const CandidateDashboard = () => {
                   </div>
 
                   <div className="text-right space-y-1">
-                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 uppercase font-mono">
+                    <span className={`inline-block text-[10px] font-bold px-2 py-0.5 rounded border uppercase font-mono ${
+                      intv.status === 'COMPLETED' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' :
+                      intv.status === 'RESCHEDULED' ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20' :
+                      intv.status === 'CANCELLED' ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' :
+                      'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                    }`}>
                       {intv.status}
                     </span>
-                    <div className="text-[10px] text-slate-400 font-mono">
-                      {intv.scheduledTime ? new Date(intv.scheduledTime).toLocaleDateString() : 'Active'}
+                    <div className="text-[10px] text-slate-300 font-mono">
+                      {intv.scheduledTime ? new Date(intv.scheduledTime).toLocaleString() : 'Active'}
                     </div>
+                    {intv.notes && (
+                      <div className="text-[10px] text-slate-400 max-w-xs truncate">{intv.notes}</div>
+                    )}
                     {intv.meetingLink && (
                       <div>
                         <a
@@ -256,6 +250,42 @@ const CandidateDashboard = () => {
             )}
           </div>
         </div>
+      </div>
+
+      {/* Candidate Notifications Panel */}
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+        <div className="flex justify-between items-center">
+          <h3 className="text-sm font-bold text-slate-100 flex items-center space-x-2">
+            <Bell className="w-4 h-4 text-cyan-400" />
+            <span>Recent Status Notifications ({notifications.filter(n => !n.read).length} unread)</span>
+          </h3>
+          <Link to="/candidate/notifications" className="text-xs text-cyan-400 hover:underline font-semibold">
+            View All Notifications &rarr;
+          </Link>
+        </div>
+
+        {notifications.length === 0 ? (
+          <div className="text-center py-6 text-xs text-slate-500">
+            No status notifications received yet. Updates appear automatically when your stage or interviews change.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {notifications.slice(0, 4).map((n) => (
+              <div
+                key={n.id}
+                className={`p-3 rounded-xl border text-xs ${
+                  n.read ? 'bg-slate-950/50 border-slate-800' : 'bg-cyan-950/20 border-cyan-500/30'
+                }`}
+              >
+                <div className="flex justify-between items-center">
+                  <span className="font-bold text-slate-100">{n.title}</span>
+                  <span className="text-[10px] font-mono text-cyan-400">{n.type}</span>
+                </div>
+                <p className="text-slate-400 mt-1 text-[11px]">{n.message}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

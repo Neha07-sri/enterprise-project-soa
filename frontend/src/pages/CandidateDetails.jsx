@@ -1,19 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
-import store from '../services/store';
+import { useParams, Link } from 'react-router-dom';
 import api from '../services/api';
 import { useToast } from '../context/ToastContext';
-import { User, Mail, Phone, MapPin, Briefcase, GraduationCap, FileText, ArrowLeft, GitMerge, Calendar, ExternalLink, Award, Globe, Plus, CheckCircle2, Star } from 'lucide-react';
+import { User, Mail, MapPin, Briefcase, GraduationCap, ArrowLeft, GitMerge, Calendar, Award, CheckCircle2 } from 'lucide-react';
 
 const CandidateDetails = () => {
   const { id } = useParams();
-  const navigate = useNavigate();
   const toast = useToast();
   const [candidate, setCandidate] = useState(null);
   const [applications, setApplications] = useState([]);
   const [interviews, setInterviews] = useState([]);
   const [pipeline, setPipeline] = useState(null);
-  const [activities, setActivities] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -28,36 +25,33 @@ const CandidateDetails = () => {
             fullName: c.fullName || c.name || 'Candidate',
             currentJobTitle: c.title || 'Software Engineer',
             currentCompany: c.currentCompany || 'Tech Corp',
-            totalExperience: c.experienceYears || 3,
-            primarySkills: Array.isArray(c.skills) ? c.skills : (c.skills ? c.skills.split(',').map(s => s.trim()) : ['Java', 'SQL']),
+            totalExperience: c.experienceYears ?? 0,
+            primarySkills: Array.isArray(c.skills) ? c.skills : (c.skills ? c.skills.split(',').map(s => s.trim()) : []),
             status: c.status || 'NEW'
           });
         }
       } catch (err) {
-        const local = store.getCandidateById(id);
-        if (local) setCandidate(local);
+        toast.error('Failed to load candidate details from backend.');
       }
 
       try {
-        const appRes = await api.get(`/applications/candidate/${id}`).catch(() => api.get('/applications'));
-        const allApps = appRes.data || [];
-        setApplications(allApps.filter(a => String(a.candidateId) === String(id)));
+        const appRes = await api.get(`/applications/candidate/${id}`);
+        setApplications(Array.isArray(appRes.data) ? appRes.data : []);
       } catch (e) {
-        setApplications(store.getApplications().filter(a => a.candidateId === Number(id)));
+        setApplications([]);
       }
 
       try {
-        const intvRes = await api.get('/interviews');
-        const allInts = intvRes.data || [];
-        setInterviews(allInts.filter(i => String(i.candidateId) === String(id)));
+        const intvRes = await api.get(`/interviews/candidate/${id}`);
+        setInterviews(Array.isArray(intvRes.data) ? intvRes.data : []);
       } catch (e) {
-        setInterviews(store.getInterviews().filter(i => i.candidateId === Number(id)));
+        setInterviews([]);
       }
 
       try {
         const pipeRes = await api.get('/pipeline');
-        const allPipes = pipeRes.data || [];
-        setPipeline(allPipes.find(p => String(p.candidateId) === String(id)));
+        const allPipes = Array.isArray(pipeRes.data) ? pipeRes.data : [];
+        setPipeline(allPipes.find(p => String(p.candidateId) === String(id)) || null);
       } catch (e) {}
 
       setLoading(false);
@@ -74,25 +68,14 @@ const CandidateDetails = () => {
         for (const app of applications) {
           try {
             await api.patch(`/applications/${app.id}/status`, { status: newStatus });
-            const pipeRes = await api.get(`/pipeline/application/${app.id}`);
-            if (pipeRes.data) {
-              await api.post(`/pipeline/${pipeRes.data.id}/move`, {
-                toStage: newStatus,
-                forceMove: true,
-                movedByName: 'HR / Recruiter',
-                comments: `Candidate status updated to ${newStatus}`
-              });
-            }
           } catch (e) {}
         }
       }
       toast.success(`Candidate status updated to ${newStatus}`);
+      setCandidate(prev => ({ ...prev, status: newStatus }));
     } catch (err) {
-      console.warn('Backend status update notice:', err);
-      toast.error('Failed to update candidate status in backend.');
+      toast.error(err.response?.data?.message || 'Failed to update candidate status in backend.');
     }
-    store.updateCandidate(candidate.id, { status: newStatus });
-    setCandidate(prev => ({ ...prev, status: newStatus }));
   };
 
   if (loading) {

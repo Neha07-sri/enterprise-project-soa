@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import store from '../services/store';
+import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import ConfirmModal from '../components/ConfirmModal';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Users, Search, Plus, Mail, Phone, MapPin, ExternalLink, Trash2, Edit3, CheckCircle2, XCircle, Calendar, Sparkles, Award } from 'lucide-react';
+import { Users, Search, Plus, Mail, MapPin, ExternalLink, Trash2, Edit3 } from 'lucide-react';
 
 const Candidates = () => {
+  const { user } = useAuth();
+  const canManage = user?.role !== 'INTERVIEWER' && user?.role !== 'CANDIDATE';
   const toast = useToast();
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get('query') || '';
@@ -56,21 +58,20 @@ const Candidates = () => {
     let list = [];
     try {
       const res = await api.get('/candidates');
-      if (res.data && res.data.length > 0) {
+      if (Array.isArray(res.data)) {
         list = res.data.map(c => ({
           ...c,
           fullName: c.fullName || c.name || 'Candidate',
           currentJobTitle: c.title || 'Software Engineer',
           currentCompany: c.currentCompany || 'Tech Corp',
-          totalExperience: c.experienceYears || 3,
-          primarySkills: Array.isArray(c.skills) ? c.skills : (c.skills ? c.skills.split(',').map(s => s.trim()) : ['Java', 'SQL']),
+          totalExperience: c.experienceYears ?? 0,
+          primarySkills: Array.isArray(c.skills) ? c.skills : (c.skills ? c.skills.split(',').map(s => s.trim()) : []),
           status: c.status || 'NEW'
         }));
-      } else {
-        list = store.getCandidates();
       }
     } catch (err) {
-      list = store.getCandidates();
+      toast.error(err.response?.data?.message || 'Failed to load candidates from backend.');
+      list = [];
     }
     setRawCandidates(list);
     applyFilters(list, searchQuery, statusFilter, expFilter);
@@ -114,30 +115,30 @@ const Candidates = () => {
     e.preventDefault();
     try {
       if (editingCandidate) {
-        store.updateCandidate(editingCandidate.id, formData);
         await api.put(`/candidates/${editingCandidate.id}`, {
           ...formData,
           name: formData.fullName,
+          title: formData.currentJobTitle,
           skills: Array.isArray(formData.primarySkills) ? formData.primarySkills.join(', ') : formData.primarySkills,
           experienceYears: Number(formData.totalExperience) || 3
         });
         toast.success(`Candidate profile for ${formData.fullName} updated.`);
       } else {
-        store.addCandidate(formData);
         await api.post('/candidates', {
           ...formData,
           name: formData.fullName,
+          title: formData.currentJobTitle,
           skills: Array.isArray(formData.primarySkills) ? formData.primarySkills.join(', ') : formData.primarySkills,
           experienceYears: Number(formData.totalExperience) || 3
         });
         toast.success(`Candidate profile for ${formData.fullName} created.`);
       }
+      setShowAddModal(false);
+      setEditingCandidate(null);
+      fetchCandidates();
     } catch (err) {
-      toast.error('Failed to save candidate to backend.');
+      toast.error(err.response?.data?.message || 'Failed to save candidate to backend.');
     }
-    setShowAddModal(false);
-    setEditingCandidate(null);
-    fetchCandidates();
   };
 
   const handleEditClick = (cand) => {
@@ -175,22 +176,20 @@ const Candidates = () => {
 
   const executeDeleteCandidate = async (id) => {
     try {
-      store.deleteCandidate(id);
       await api.delete(`/candidates/${id}`);
       toast.success('Candidate profile removed successfully.');
     } catch (err) {
-      toast.error('Failed to remove candidate profile from backend.');
+      toast.error(err.response?.data?.message || 'Failed to remove candidate profile from backend.');
     }
     fetchCandidates();
   };
 
   const handleUpdateStatus = async (id, newStatus, candName) => {
     try {
-      store.updateCandidate(id, { status: newStatus });
       await api.patch(`/candidates/${id}/status`, { status: newStatus });
       toast.success(`${candName || 'Candidate'} status updated to ${newStatus}`);
     } catch (err) {
-      toast.error('Failed to update status.');
+      toast.error(err.response?.data?.message || 'Failed to update status.');
     }
     fetchCandidates();
   };
@@ -215,16 +214,18 @@ const Candidates = () => {
           </div>
         </div>
 
-        <button
-          onClick={() => {
-            setEditingCandidate(null);
-            setShowAddModal(true);
-          }}
-          className="px-4 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-lg shadow-cyan-500/20 flex items-center space-x-2 self-start md:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Add New Candidate</span>
-        </button>
+        {canManage && (
+          <button
+            onClick={() => {
+              setEditingCandidate(null);
+              setShowAddModal(true);
+            }}
+            className="px-4 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-slate-950 font-bold rounded-xl text-xs transition-all shadow-lg shadow-cyan-500/20 flex items-center space-x-2 self-start md:self-auto"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add New Candidate</span>
+          </button>
+        )}
       </div>
 
       {/* Filters Bar */}
@@ -354,7 +355,7 @@ const Candidates = () => {
                       </td>
                       <td className="py-3.5 px-4 text-right">
                         <div className="flex items-center justify-end space-x-1.5">
-                          {cand.status !== 'SHORTLISTED' && cand.status !== 'SELECTED' && (
+                          {canManage && cand.status !== 'SHORTLISTED' && cand.status !== 'SELECTED' && (
                             <button
                               onClick={() => handleUpdateStatus(cand.id, 'SHORTLISTED', cand.fullName)}
                               className="px-2.5 py-1 bg-indigo-950/70 hover:bg-indigo-900 text-indigo-300 rounded-lg text-[10px] font-semibold border border-indigo-800 transition-colors"
@@ -363,20 +364,24 @@ const Candidates = () => {
                               Shortlist
                             </button>
                           )}
-                          <button
-                            onClick={() => handleEditClick(cand)}
-                            className="p-1.5 text-slate-400 hover:text-cyan-400 transition-colors rounded-lg hover:bg-slate-800"
-                            title="Edit Profile"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => setDeleteConfirmCand(cand)}
-                            className="p-1.5 text-slate-400 hover:text-rose-400 transition-colors rounded-lg hover:bg-rose-950/30"
-                            title="Delete Profile"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {canManage && (
+                            <>
+                              <button
+                                onClick={() => handleEditClick(cand)}
+                                className="p-1.5 text-slate-400 hover:text-cyan-400 transition-colors rounded-lg hover:bg-slate-800"
+                                title="Edit Profile"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => setDeleteConfirmCand(cand)}
+                                className="p-1.5 text-slate-400 hover:text-rose-400 transition-colors rounded-lg hover:bg-rose-950/30"
+                                title="Delete Profile"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
                           <Link
                             to={`/candidates/${cand.id}`}
                             className="inline-flex items-center space-x-1 px-3 py-1 bg-cyan-600/20 hover:bg-cyan-600 text-cyan-300 hover:text-slate-950 rounded-lg text-xs font-semibold transition-colors border border-cyan-500/30"

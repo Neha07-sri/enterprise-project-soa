@@ -12,6 +12,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Map;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -94,5 +95,24 @@ class ApplicationServiceTest {
 
         assertThatThrownBy(() -> applicationService.createApplication(app))
                 .isInstanceOf(ServiceUnavailableException.class);
+    }
+
+    @Test
+    void updateStatusPersistsNewStatusAndTriggersCandidateNotification() {
+        Application existing = new Application(
+                10L, "Jane Doe", "jane@example.com",
+                20L, "Java Architect", "Engineering", "APPLIED",
+                3L, "Lead Recruiter", "Cover letter", 90
+        );
+        existing.setId(77L);
+
+        when(applicationRepository.findById(77L)).thenReturn(Optional.of(existing));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Application updated = applicationService.updateStatus(77L, "SHORTLISTED");
+
+        assertThat(updated.getStatus()).isEqualTo("SHORTLISTED");
+        verify(interServiceClient).notifyCandidateStatusChange(
+                10L, "jane@example.com", "Jane Doe", "Java Architect", "SHORTLISTED");
     }
 }

@@ -6,6 +6,7 @@ import {
   Briefcase, 
   FileCheck2, 
   Calendar,
+  Bell,
   UserCircle,
   LogOut,
   Layers,
@@ -20,6 +21,7 @@ const CandidateSidebar = () => {
     { name: 'Explore Career Jobs', path: '/candidate/jobs', icon: Briefcase },
     { name: 'My Applications', path: '/candidate/applications', icon: FileCheck2 },
     { name: 'My Interviews', path: '/candidate/interviews', icon: Calendar },
+    { name: 'My Notifications', path: '/candidate/notifications', icon: Bell },
     { name: 'My Profile & Resume', path: '/candidate/profile', icon: UserCircle },
   ];
 

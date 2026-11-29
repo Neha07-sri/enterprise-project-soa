@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import store from '../services/store';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import ConfirmModal from '../components/ConfirmModal';
@@ -11,8 +10,8 @@ const Jobs = () => {
   const { user, getOrCreateCandidateProfile } = useAuth();
   const toast = useToast();
   const role = user?.role || 'ADMIN';
-  const [jobs, setJobs] = useState(store.getJobs());
-  const [applications, setApplications] = useState(store.getApplications());
+  const [jobs, setJobs] = useState([]);
+  const [applications, setApplications] = useState([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
@@ -67,32 +66,9 @@ const Jobs = () => {
         recruiterName: 'Lead Recruiter'
       };
 
-      // 3. Send POST /api/applications via API Gateway
+      // 3. Send POST /api/applications via API Gateway (pipeline auto-initialized)
       const response = await api.post('/applications', appPayload);
       const returnedApp = response.data;
-
-      // 4. Initialize Pipeline Service at stage APPLIED
-      try {
-        await api.post('/pipeline', {
-          applicationId: returnedApp.id,
-          candidateId: realCandidateId,
-          candidateName: returnedApp.candidateName || user.name,
-          candidateEmail: user.email,
-          skills: candidateSkills || candProfile?.skills || 'Java, React, SQL',
-          experienceYears: candProfile?.experienceYears || 4,
-          jobId: Number(applyingJob.id),
-          jobTitle: applyingJob.title,
-          currentStage: 'APPLIED',
-          assignedRecruiterName: 'Lead Recruiter'
-        });
-      } catch (pipeErr) {
-        console.warn('Pipeline service initialization notice:', pipeErr);
-      }
-
-      // 5. Update local store with actual backend application
-      store.addApplication(returnedApp);
-      store.logActivity(`Candidate ${user.name} applied for ${applyingJob.title} (Status: APPLIED)`, user.name);
-      store.logAudit(user.name, 'CANDIDATE', 'CREATE', 'APPLICATION', `APP-${returnedApp.id}`, `Candidate applied for ${applyingJob.title}`);
 
       toast.success(`Application submitted successfully! Application ID: APP-${returnedApp.id} (Stage: APPLIED)`);
       setApplyingJob(null);
@@ -140,18 +116,17 @@ const Jobs = () => {
     let list = [];
     try {
       const res = await api.get('/jobs');
-      if (res.data && res.data.length > 0) {
-        list = res.data;
-      } else {
-        list = store.getJobs();
-      }
+      list = Array.isArray(res.data) ? res.data : [];
     } catch (e) {
-      list = store.getJobs();
+      toast.error('Failed to load jobs from Job Service.');
+      list = [];
     }
     try {
       const appRes = await api.get('/applications');
-      if (appRes.data) setApplications(appRes.data);
-    } catch (e) {}
+      if (Array.isArray(appRes.data)) setApplications(appRes.data);
+    } catch (e) {
+      setApplications([]);
+    }
     setRawJobs(list);
     applyJobFilters(list, search, department, statusFilter, workModeFilter);
     setLoading(false);
@@ -194,11 +169,9 @@ const Jobs = () => {
     e.preventDefault();
     try {
       if (editingJob) {
-        store.updateJob(editingJob.id, formData);
         await api.put(`/jobs/${editingJob.id}`, formData);
         toast.success(`Job requisition "${formData.title}" updated successfully.`);
       } else {
-        store.addJob(formData);
         await api.post('/jobs', formData);
         toast.success(`Job requisition "${formData.title}" created successfully.`);
       }
@@ -239,7 +212,6 @@ const Jobs = () => {
 
   const executeDeleteJob = async (id) => {
     try {
-      store.deleteJob(id);
       await api.delete(`/jobs/${id}`);
       toast.success('Job requisition removed successfully.');
     } catch (err) {
@@ -250,7 +222,6 @@ const Jobs = () => {
 
   const handleCloseJob = async (id) => {
     try {
-      store.updateJob(id, { status: 'CLOSED' });
       await api.patch(`/jobs/${id}/status`, { status: 'CLOSED' });
       toast.success('Job requisition marked as CLOSED.');
     } catch (err) {
@@ -278,7 +249,7 @@ const Jobs = () => {
             </div>
           </div>
         </div>
-        {role !== 'CANDIDATE' && (
+        {role !== 'CANDIDATE' && role !== 'INTERVIEWER' && (
           <button
             onClick={() => {
               setEditingJob(null);
@@ -420,7 +391,7 @@ const Jobs = () => {
                           <span>Apply</span>
                         </button>
                       )
-                    ) : (
+                    ) : role !== 'INTERVIEWER' ? (
                       <>
                         <button
                           onClick={() => handleEditClick(job)}
@@ -445,7 +416,7 @@ const Jobs = () => {
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </>
-                    )}
+                    ) : null}
                     <Link
                       to={`/jobs/${job.id}`}
                       className="inline-flex items-center space-x-1 text-xs font-semibold text-cyan-400 hover:text-cyan-300 hover:underline pl-2 border-l border-slate-800"

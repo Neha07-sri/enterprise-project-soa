@@ -17,3 +17,10 @@ eureka:
     enabled: false
     register-with-eureka: false
     fetch-registry: false
+
+jwt:
+  secret: testOnlyJwtSigningSecretKeyForUnitAndGatewayTests2026Minimum256BitsLong!
+
+internal:
+  service:
+    key: testOnlyInternalServiceSecretKeyForTests2026!

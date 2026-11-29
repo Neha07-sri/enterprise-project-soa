@@ -33,12 +33,22 @@ const Navbar = () => {
 
   const [showQuickActions, setShowQuickActions] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
-  const [notifications, setNotifications] = useState([
-    { id: 1, title: 'New Application', desc: 'Candidate applied for Senior Java Developer', time: '10m ago', unread: true },
-    { id: 2, title: 'Interview Scheduled', desc: 'Technical evaluation set for Senior Tech Lead', time: '1h ago', unread: true },
-    { id: 3, title: 'Feedback Submitted', desc: 'Interviewer recorded rating 5/5 (SELECT)', time: '3h ago', unread: false },
-    { id: 4, title: 'Candidate Shortlisted', desc: 'Application APP-7 moved to Shortlisted stage', time: '5h ago', unread: false },
-  ]);
+  const [notifications, setNotifications] = useState([]);
+
+  const loadNotifications = async () => {
+    if (!user) return;
+    try {
+      const res = await api.get('/notifications');
+      const items = Array.isArray(res.data) ? res.data : [];
+      setNotifications(items.slice(0, 8));
+    } catch (err) {
+      setNotifications([]);
+    }
+  };
+
+  useEffect(() => {
+    loadNotifications();
+  }, [user?.email, user?.role]);
 
   const searchRef = useRef(null);
   const actionRef = useRef(null);
@@ -125,11 +135,17 @@ const Navbar = () => {
     }
   };
 
-  const unreadCount = notifications.filter(n => n.unread).length;
+  const unreadCount = notifications.filter(n => !n.read).length;
 
-  const markAllRead = () => {
-    setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
-    toast.success('All notifications marked as read');
+  const markAllRead = async () => {
+    const unread = notifications.filter(n => !n.read);
+    try {
+      await Promise.allSettled(unread.map(n => api.put(`/notifications/${n.id}/read`)));
+      setNotifications(prev => prev.map(n => ({ ...n, read: true })));
+      toast.success('All notifications marked as read');
+    } catch (err) {
+      toast.error('Failed to mark notifications as read');
+    }
   };
 
   return (
@@ -265,7 +281,11 @@ const Navbar = () => {
         {/* Notifications Popover */}
         <div className="relative" ref={notifRef}>
           <button
-            onClick={() => setShowNotifications(!showNotifications)}
+            onClick={() => {
+              const next = !showNotifications;
+              setShowNotifications(next);
+              if (next) loadNotifications();
+            }}
             className="relative p-2 text-slate-400 hover:text-slate-200 transition-colors rounded-xl hover:bg-slate-900 border border-transparent hover:border-slate-800"
           >
             <Bell className="w-4 h-4" />
@@ -293,29 +313,37 @@ const Navbar = () => {
               </div>
 
               <div className="space-y-2 max-h-72 overflow-y-auto scrollbar-thin">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`p-2.5 rounded-xl border text-xs transition-colors ${
-                      n.unread ? 'bg-slate-950/80 border-cyan-500/30' : 'bg-slate-950/40 border-slate-800/80'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-200 text-xs">{n.title}</span>
-                      <span className="text-[9px] text-slate-500 font-mono">{n.time}</span>
-                    </div>
-                    <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">{n.desc}</p>
+                {notifications.length === 0 ? (
+                  <div className="p-3 text-center text-xs text-slate-500">
+                    No notifications yet.
                   </div>
-                ))}
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`p-2.5 rounded-xl border text-xs transition-colors ${
+                        !n.read ? 'bg-slate-950/80 border-cyan-500/30' : 'bg-slate-950/40 border-slate-800/80'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-slate-200 text-xs truncate">{n.title}</span>
+                        <span className="text-[9px] text-slate-500 font-mono shrink-0">
+                          {n.createdAt ? new Date(n.createdAt).toLocaleDateString() : ''}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5 leading-snug">{n.message}</p>
+                    </div>
+                  ))
+                )}
               </div>
 
               <div className="pt-2 border-t border-slate-800 text-center">
                 <Link
-                  to="/notifications"
+                  to={user?.role === 'CANDIDATE' ? '/candidate/notifications' : '/notifications'}
                   onClick={() => setShowNotifications(false)}
                   className="text-xs text-cyan-400 hover:underline font-semibold"
                 >
-                  View full activity history &rarr;
+                  {user?.role === 'CANDIDATE' ? 'View all my status notifications' : 'View full activity history'} &rarr;
                 </Link>
               </div>
             </div>

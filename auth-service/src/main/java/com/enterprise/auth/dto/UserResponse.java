@@ -11,6 +11,7 @@ public class UserResponse {
     private String email;
     private Role role;
     private String department;
+    private boolean active = true;
     private LocalDateTime createdAt;
 
     public UserResponse() {}
@@ -21,6 +22,7 @@ public class UserResponse {
         this.email = user.getEmail();
         this.role = user.getRole();
         this.department = user.getDepartment();
+        this.active = user.isActive();
         this.createdAt = user.getCreatedAt();
     }
 
@@ -29,5 +31,7 @@ public class UserResponse {
     public String getEmail() { return email; }
     public Role getRole() { return role; }
     public String getDepartment() { return department; }
+    public boolean isActive() { return active; }
+    public String getStatus() { return active ? "ACTIVE" : "INACTIVE"; }
     public LocalDateTime getCreatedAt() { return createdAt; }
 }

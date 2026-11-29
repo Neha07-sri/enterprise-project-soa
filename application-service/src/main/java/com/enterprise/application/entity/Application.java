@@ -46,6 +46,12 @@ public class Application {
     @Max(value = 100, message = "Match score must not exceed 100")
     private Integer matchScore;
 
+    @Column(length = 1000)
+    private String rejectionReason;
+
+    @Column(length = 2000)
+    private String notes;
+
     private LocalDateTime createdAt;
 
     public Application() {}
@@ -113,6 +119,12 @@ public class Application {
 
     public Integer getMatchScore() { return matchScore; }
     public void setMatchScore(Integer matchScore) { this.matchScore = matchScore; }
+
+    public String getRejectionReason() { return rejectionReason; }
+    public void setRejectionReason(String rejectionReason) { this.rejectionReason = rejectionReason; }
+
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

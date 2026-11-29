@@ -9,6 +9,7 @@ import com.enterprise.auth.entity.Role;
 import com.enterprise.auth.entity.User;
 import com.enterprise.auth.exception.BadRequestException;
 import com.enterprise.auth.exception.DuplicateResourceException;
+import com.enterprise.auth.exception.ForbiddenException;
 import com.enterprise.auth.exception.ResourceNotFoundException;
 import com.enterprise.auth.exception.UnauthorizedException;
 import com.enterprise.auth.repository.UserRepository;
@@ -65,6 +66,10 @@ public class AuthService {
             throw new UnauthorizedException("Invalid credentials: Incorrect password");
         }
 
+        if (!user.isActive()) {
+            throw new ForbiddenException("Account is deactivated. Please contact an administrator.");
+        }
+
         String token = jwtTokenProvider.generateToken(user);
         return new AuthResponse(token, new UserResponse(user));
     }
@@ -91,6 +96,32 @@ public class AuthService {
         return userRepository.findAll().stream()
                 .map(UserResponse::new)
                 .collect(Collectors.toList());
+    }
+
+    @Transactional(readOnly = true)
+    public List<UserResponse> getActiveUsersByRole(Role role) {
+        return userRepository.findByRole(role).stream()
+                .filter(User::isActive)
+                .map(UserResponse::new)
+                .collect(Collectors.toList());
+    }
+
+    @Transactional
+    public UserResponse createUserByAdmin(RegisterRequest request) {
+        if (userRepository.existsByEmail(request.getEmail())) {
+            throw new DuplicateResourceException("Email address already registered: " + request.getEmail());
+        }
+        Role userRole = request.getRole() != null ? request.getRole() : Role.CANDIDATE;
+        User user = new User(
+                request.getName(),
+                request.getEmail(),
+                passwordEncoder.encode(request.getPassword()),
+                userRole,
+                request.getDepartment() != null && !request.getDepartment().isBlank()
+                        ? request.getDepartment()
+                        : "Talent Acquisition"
+        );
+        return new UserResponse(userRepository.save(user));
     }
 
     @Transactional(readOnly = true)
@@ -123,9 +154,26 @@ public class AuthService {
         if (request.getPassword() != null && !request.getPassword().isBlank()) {
             existing.setPassword(passwordEncoder.encode(request.getPassword()));
         }
+        if (request.getActive() != null) {
+            existing.setActive(request.getActive());
+        }
 
         User updated = userRepository.save(existing);
         return new UserResponse(updated);
+    }
+
+    @Transactional
+    public UserResponse updateUserStatus(Long id, boolean active, String actingAdminEmail) {
+        if (id == null || id <= 0) {
+            throw new BadRequestException("Invalid user ID provided: " + id);
+        }
+        User existing = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with ID: " + id));
+        if (actingAdminEmail != null && actingAdminEmail.equalsIgnoreCase(existing.getEmail()) && !active) {
+            throw new BadRequestException("Administrators cannot deactivate their own account");
+        }
+        existing.setActive(active);
+        return new UserResponse(userRepository.save(existing));
     }
 
     @Transactional

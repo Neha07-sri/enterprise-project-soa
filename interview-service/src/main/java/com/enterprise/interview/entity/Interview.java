@@ -24,19 +24,27 @@ public class Interview {
 
     private String candidateName;
 
+    private String candidateEmail;
+
     private Long jobId;
 
     private String jobTitle;
 
     private Long interviewerId;
     private String interviewerName;
+    private String interviewerEmail;
 
     private LocalDateTime scheduledTime;
     private Integer durationMinutes;
 
     private String interviewType; // HR, TECHNICAL, MANAGERIAL
     private String meetingLink;
-    private String status; // SCHEDULED, COMPLETED, CANCELLED, RESCHEDULED
+    private String status; // SCHEDULED, RESCHEDULED, COMPLETED, CANCELLED
+
+    @Column(length = 1000)
+    private String notes;
+
+    private Integer rescheduledCount;
 
     @Column(length = 2000)
     private String feedback;
@@ -78,6 +86,7 @@ public class Interview {
         if (this.candidateId == null) this.candidateId = 1L;
         if (this.jobId == null) this.jobId = 1L;
         if (this.durationMinutes == null) this.durationMinutes = 45;
+        if (this.rescheduledCount == null) this.rescheduledCount = 0;
     }
 
     @PreUpdate
@@ -97,6 +106,9 @@ public class Interview {
     public String getCandidateName() { return candidateName; }
     public void setCandidateName(String candidateName) { this.candidateName = candidateName; }
 
+    public String getCandidateEmail() { return candidateEmail; }
+    public void setCandidateEmail(String candidateEmail) { this.candidateEmail = candidateEmail; }
+
     public Long getJobId() { return jobId; }
     public void setJobId(Long jobId) { this.jobId = jobId; }
 
@@ -108,6 +120,9 @@ public class Interview {
 
     public String getInterviewerName() { return interviewerName; }
     public void setInterviewerName(String interviewerName) { this.interviewerName = interviewerName; }
+
+    public String getInterviewerEmail() { return interviewerEmail; }
+    public void setInterviewerEmail(String interviewerEmail) { this.interviewerEmail = interviewerEmail; }
 
     public LocalDateTime getScheduledTime() { return scheduledTime; }
     public void setScheduledTime(LocalDateTime scheduledTime) { this.scheduledTime = scheduledTime; }
@@ -124,6 +139,12 @@ public class Interview {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
+
+    public Integer getRescheduledCount() { return rescheduledCount; }
+    public void setRescheduledCount(Integer rescheduledCount) { this.rescheduledCount = rescheduledCount; }
 
     public String getFeedback() { return feedback; }
     public void setFeedback(String feedback) { this.feedback = feedback; }

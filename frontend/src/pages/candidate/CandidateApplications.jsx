@@ -1,20 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
-import store from '../../services/store';
 import { useAuth } from '../../context/AuthContext';
-import { 
-  FileCheck2, 
-  Filter, 
-  Clock, 
-  ExternalLink, 
-  CheckCircle2, 
-  GitMerge, 
-  Calendar, 
-  XCircle, 
-  Layers, 
-  Briefcase,
-  AlertCircle
-} from 'lucide-react';
+import { FileCheck2, Filter, Briefcase } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 const RECRUITMENT_STAGES = ['APPLIED', 'SCREENING', 'SHORTLISTED', 'INTERVIEW', 'DECISION'];
@@ -29,31 +16,14 @@ const CandidateApplications = () => {
     setLoading(true);
     try {
       const profile = await getOrCreateCandidateProfile(user);
-      let appRes;
       if (profile && profile.id) {
-        try {
-          appRes = await api.get(`/applications/candidate/${profile.id}`);
-        } catch (e) {
-          appRes = await api.get('/applications');
-        }
+        const appRes = await api.get(`/applications/candidate/${profile.id}`);
+        setApplications(Array.isArray(appRes.data) ? appRes.data : []);
       } else {
-        appRes = await api.get('/applications');
+        setApplications([]);
       }
-
-      const allApps = appRes.data || [];
-      const myApps = allApps.filter(app => 
-        (profile && String(app.candidateId) === String(profile.id)) ||
-        app.candidateEmail === user?.email ||
-        app.candidateName === user?.name
-      );
-
-      setApplications(myApps);
     } catch (err) {
-      console.error('Failed to load candidate applications:', err);
-      const myApps = store.getApplications().filter(app => 
-        app.candidateEmail === user?.email || app.candidateName === user?.name
-      );
-      setApplications(myApps);
+      setApplications([]);
     } finally {
       setLoading(false);
     }
@@ -70,6 +40,7 @@ const CandidateApplications = () => {
       case 'SHORTLISTED': return 2;
       case 'INTERVIEW': return 3;
       case 'SELECTED':
+      case 'OFFER':
       case 'HIRED':
       case 'REJECTED':
       case 'ON_HOLD': return 4;
@@ -179,8 +150,9 @@ const CandidateApplications = () => {
                 <div className="pt-2">
                   <div className="grid grid-cols-5 gap-2 relative">
                     {RECRUITMENT_STAGES.map((stg, idx) => {
-                      const isCompleted = idx < currentStageIdx || (idx === currentStageIdx && isDecision && app.status === 'SELECTED');
-                      const isCurrent = idx === currentStageIdx && (!isDecision || app.status !== 'SELECTED');
+                      const isApproved = ['SELECTED', 'OFFER', 'HIRED'].includes(app.status);
+                      const isCompleted = idx < currentStageIdx || (idx === currentStageIdx && isDecision && isApproved);
+                      const isCurrent = idx === currentStageIdx && (!isDecision || !isApproved);
                       const isRejected = isDecision && app.status === 'REJECTED' && idx === 4;
 
                       return (
@@ -224,8 +196,10 @@ const CandidateApplications = () => {
                       {app.status === 'SCREENING' && 'Recruiter Shortlisting'}
                       {app.status === 'SHORTLISTED' && 'Technical Evaluation Scheduling'}
                       {app.status === 'INTERVIEW' && 'Evaluator Scorecard Review'}
-                      {app.status === 'SELECTED' && 'Offer Finalized (Selected)'}
-                      {app.status === 'REJECTED' && 'Application Concluded'}
+                      {app.status === 'SELECTED' && 'Selected for Offer Finalization'}
+                      {app.status === 'OFFER' && 'Offer Approved - Review Offer Terms'}
+                      {app.status === 'HIRED' && 'Hired - Onboarding Initiated'}
+                      {app.status === 'REJECTED' && (app.rejectionReason ? `Rejected: ${app.rejectionReason}` : 'Application Concluded')}
                       {app.status === 'ON_HOLD' && 'Review on Hold'}
                     </div>
                   </div>

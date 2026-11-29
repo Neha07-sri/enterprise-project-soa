@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
-import store from '../../services/store';
 import { useAuth } from '../../context/AuthContext';
-import { Calendar, Filter, Clock, UserCheck, Video, CheckCircle, AlertCircle } from 'lucide-react';
+import { Calendar, Filter } from 'lucide-react';
 
 const CandidateInterviews = () => {
   const { user, getOrCreateCandidateProfile } = useAuth();
@@ -14,23 +13,13 @@ const CandidateInterviews = () => {
     setLoading(true);
     try {
       const profile = await getOrCreateCandidateProfile(user);
-      const res = await api.get('/interviews');
-      const allIntvs = res.data || [];
-
-      const myIntvs = allIntvs.filter(i => 
-        (profile && String(i.candidateId) === String(profile.id)) ||
-        i.candidateEmail === user?.email ||
-        i.candidateName === user?.name
-      );
-
-      setInterviews(myIntvs);
+      const res = profile?.id
+        ? await api.get(`/interviews/candidate/${profile.id}`)
+        : await api.get('/interviews');
+      const list = Array.isArray(res.data) ? [...res.data].sort((a, b) => (b.id || 0) - (a.id || 0)) : [];
+      setInterviews(list);
     } catch (err) {
-      console.error('Failed to load candidate interviews:', err);
-      const allIntvs = store.getInterviews();
-      const myIntvs = allIntvs.filter(i => 
-        i.candidateEmail === user?.email || i.candidateName === user?.name
-      );
-      setInterviews(myIntvs);
+      setInterviews([]);
     } finally {
       setLoading(false);
     }
@@ -69,6 +58,7 @@ const CandidateInterviews = () => {
           >
             <option value="">All Statuses</option>
             <option value="SCHEDULED">SCHEDULED</option>
+            <option value="RESCHEDULED">RESCHEDULED</option>
             <option value="COMPLETED">COMPLETED</option>
             <option value="CANCELLED">CANCELLED</option>
           </select>
@@ -104,6 +94,7 @@ const CandidateInterviews = () => {
                   </div>
                   <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                     intv.status === 'COMPLETED' ? 'bg-emerald-950 text-emerald-400 border-emerald-800' :
+                    intv.status === 'RESCHEDULED' ? 'bg-cyan-950 text-cyan-400 border-cyan-800' :
                     intv.status === 'CANCELLED' ? 'bg-rose-950 text-rose-400 border-rose-800' :
                     'bg-amber-950 text-amber-400 border-amber-800'
                   }`}>
@@ -126,8 +117,14 @@ const CandidateInterviews = () => {
 
                   <div className="flex items-center space-x-2 text-slate-300">
                     <Video className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                    <span>Format: <strong className="text-slate-200">{intv.interviewType || intv.round || 'Technical Round'}</strong></span>
+                    <span>Format: <strong className="text-slate-200">{intv.interviewType || intv.round || 'Technical Round'}</strong> ({intv.durationMinutes || 45} mins)</span>
                   </div>
+
+                  {intv.notes && (
+                    <div className="text-[11px] text-slate-400 bg-slate-950 p-2 rounded-lg border border-slate-800">
+                      {intv.notes}
+                    </div>
+                  )}
                 </div>
 
                 {intv.meetingLink && (

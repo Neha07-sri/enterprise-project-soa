@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import store from '../services/store';
 import { useToast } from '../context/ToastContext';
 import ConfirmModal from '../components/ConfirmModal';
-import { UserCog, Plus, Mail, Shield, Trash2, Edit3, UserCheck, UserX, Search, Key, Sparkles } from 'lucide-react';
+import { UserCog, Plus, Mail, Trash2, Edit3, UserCheck, UserX, Search } from 'lucide-react';
 
 const Users = () => {
   const toast = useToast();
-  const [users, setUsers] = useState(store.getUsers());
+  const [users, setUsers] = useState([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [deleteConfirmUser, setDeleteConfirmUser] = useState(null);
@@ -26,13 +25,10 @@ const Users = () => {
     setLoading(true);
     try {
       const res = await api.get('/auth/users');
-      if (res.data && res.data.length > 0) {
-        setUsers(res.data);
-      } else {
-        setUsers(store.getUsers());
-      }
+      setUsers(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
-      setUsers(store.getUsers());
+      toast.error(err.response?.data?.message || 'Failed to load user accounts from Auth Service.');
+      setUsers([]);
     } finally {
       setLoading(false);
     }
@@ -50,32 +46,54 @@ const Users = () => {
     e.preventDefault();
     try {
       if (editingUser) {
-        store.updateUser(editingUser.id, formData);
+        const updatePayload = {
+          name: formData.name,
+          role: formData.role,
+          department: formData.department
+        };
+        if (formData.password && formData.password.trim().length >= 6) {
+          updatePayload.password = formData.password.trim();
+        }
+        await api.put(`/auth/users/${editingUser.id}`, updatePayload);
         toast.success(`User ${formData.name} updated.`);
       } else {
-        store.addUser(formData);
-        try { await api.post('/auth/register', formData); } catch (err) {}
+        await api.post('/auth/users', {
+          name: formData.name,
+          email: formData.email,
+          password: formData.password || 'password123',
+          role: formData.role,
+          department: formData.department
+        });
         toast.success(`User ${formData.name} created.`);
       }
+      setShowAddModal(false);
+      setEditingUser(null);
+      await loadUsers();
     } catch (err) {
-      toast.error('Failed to save user.');
+      toast.error(err.response?.data?.message || 'Failed to save user account.');
     }
-    setShowAddModal(false);
-    setEditingUser(null);
-    loadUsers();
   };
 
-  const handleToggleStatus = (targetUser) => {
-    const newStatus = targetUser.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
-    store.updateUser(targetUser.id, { status: newStatus });
-    toast.info(`Account status for ${targetUser.name} set to ${newStatus}.`);
-    loadUsers();
+  const handleToggleStatus = async (targetUser) => {
+    const currentlyActive = targetUser.active !== false && targetUser.status !== 'INACTIVE';
+    const nextActive = !currentlyActive;
+    try {
+      await api.patch(`/auth/users/${targetUser.id}/status`, { active: nextActive });
+      toast.info(`Account status for ${targetUser.name} set to ${nextActive ? 'ACTIVE' : 'INACTIVE'}.`);
+      await loadUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to change user active status.');
+    }
   };
 
-  const executeDeleteUser = (id) => {
-    store.deleteUser(id);
-    toast.success('User account removed successfully.');
-    loadUsers();
+  const executeDeleteUser = async (id) => {
+    try {
+      await api.delete(`/auth/users/${id}`);
+      toast.success('User account removed successfully.');
+      await loadUsers();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete user account.');
+    }
   };
 
   const handleEditClick = (u) => {
@@ -83,8 +101,8 @@ const Users = () => {
     setFormData({
       name: u.name || '',
       email: u.email || '',
-      password: 'password123',
-      role: u.role || 'RECRUITER',
+      password: '',
+      role: u.role === 'HR' ? 'HR_MANAGER' : (u.role || 'RECRUITER'),
       department: u.department || 'Engineering'
     });
     setShowAddModal(true);
@@ -210,9 +228,9 @@ const Users = () => {
                     </td>
                     <td className="py-3.5 px-4">
                       <span className={`px-2 py-0.5 rounded text-[10px] font-bold border uppercase ${
-                        u.status === 'ACTIVE' || !u.status ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800' : 'bg-rose-950/60 text-rose-400 border-rose-800'
+                        u.active !== false && u.status !== 'INACTIVE' ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800' : 'bg-rose-950/60 text-rose-400 border-rose-800'
                       }`}>
-                        {u.status || 'ACTIVE'}
+                        {u.active !== false && u.status !== 'INACTIVE' ? 'ACTIVE' : 'INACTIVE'}
                       </span>
                     </td>
                     <td className="py-3.5 px-4 text-right">
@@ -220,11 +238,11 @@ const Users = () => {
                         <button
                           onClick={() => handleToggleStatus(u)}
                           className={`p-1.5 rounded transition-colors ${
-                            u.status === 'ACTIVE' || !u.status ? 'text-amber-400 hover:bg-amber-950/40' : 'text-emerald-400 hover:bg-emerald-950/40'
+                            u.active !== false && u.status !== 'INACTIVE' ? 'text-amber-400 hover:bg-amber-950/40' : 'text-emerald-400 hover:bg-emerald-950/40'
                           }`}
-                          title={u.status === 'ACTIVE' || !u.status ? 'Deactivate User' : 'Activate User'}
+                          title={u.active !== false && u.status !== 'INACTIVE' ? 'Deactivate User' : 'Activate User'}
                         >
-                          {u.status === 'ACTIVE' || !u.status ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
+                          {u.active !== false && u.status !== 'INACTIVE' ? <UserX className="w-3.5 h-3.5" /> : <UserCheck className="w-3.5 h-3.5" />}
                         </button>
                         <button
                           onClick={() => handleEditClick(u)}
@@ -272,7 +290,20 @@ const Users = () => {
                 <label className="block font-medium text-slate-300 mb-1">Corporate Email *</label>
                 <input
                   type="email" required name="email" value={formData.email} onChange={handleInputChange}
-                  placeholder="suresh@company.com" className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100 focus:border-purple-500"
+                  disabled={Boolean(editingUser)}
+                  placeholder="suresh@company.com" className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100 focus:border-purple-500 disabled:opacity-50"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-slate-300 mb-1">
+                  {editingUser ? 'Reset Password (optional, min 6 chars)' : 'Initial Password *'}
+                </label>
+                <input
+                  type="password" name="password" value={formData.password} onChange={handleInputChange}
+                  required={!editingUser} minLength={editingUser ? undefined : 6}
+                  placeholder={editingUser ? 'Leave blank to keep existing password' : 'Minimum 6 characters'}
+                  className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100 focus:border-purple-500"
                 />
               </div>
 
@@ -283,7 +314,7 @@ const Users = () => {
                   className="w-full bg-slate-800 border border-slate-700 rounded-xl p-2.5 text-slate-100 focus:border-purple-500 font-semibold"
                 >
                   <option value="ADMIN">ADMIN - Platform Control</option>
-                  <option value="HR">HR - Hiring Manager</option>
+                  <option value="HR_MANAGER">HR_MANAGER - Hiring Manager</option>
                   <option value="RECRUITER">RECRUITER - Talent Sourcing</option>
                   <option value="INTERVIEWER">INTERVIEWER - Technical Panel</option>
                   <option value="CANDIDATE">CANDIDATE - Applicant</option>

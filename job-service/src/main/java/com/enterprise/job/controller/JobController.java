@@ -4,6 +4,8 @@ import com.enterprise.job.entity.Job;
 import com.enterprise.job.service.JobService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +19,25 @@ public class JobController {
 
     @Autowired
     private JobService jobService;
+
+    @Autowired
+    private Environment environment;
+
+    @Value("${spring.application.name:JOB-SERVICE}")
+    private String applicationName;
+
+    @GetMapping("/instance-info")
+    public ResponseEntity<Map<String, String>> getInstanceInfo() {
+        String port = environment.getProperty("local.server.port",
+                environment.getProperty("server.port", "8083"));
+        String instanceId = environment.getProperty("eureka.instance.instance-id",
+                applicationName + ":" + port);
+        return ResponseEntity.ok(Map.of(
+                "service", applicationName,
+                "port", port,
+                "instanceId", instanceId
+        ));
+    }
 
     @PostMapping
     public ResponseEntity<Job> createJob(@Valid @RequestBody Job job) {
